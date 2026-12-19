@@ -2,7 +2,7 @@
 
 Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists and recommendations, can start songs and podcast episodes, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
 
-![Your playlists in the PS5 music card](images/playlists.jpg)
+![Spotify playlists in the music card, opened from the music icon in the Control Center](images/playlists.jpg)
 
 | Songs in a playlist | Now playing |
 | --- | --- |
