@@ -10,6 +10,8 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 
 You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen in Spotify"), use [Spotless](https://github.com/Maksio2019/spotless). np-fake-signin is not needed either.
 
+> **The first time you open the card after loading the payload, it takes about 10 seconds to show your playlists.** This is normal: it starts Spotify's player and signs in. After that it is quick.
+
 > **This is a beta.** It has been tested on one console: firmware 13.60 with Spotify 01.020.000. Other versions may work, but nobody has tried them.
 
 ## Before you use it
@@ -47,7 +49,7 @@ This project does not include or download Spotify. Skip this step if Spotify 01.
 3. Open Spotify on your phone, on the same network, play a song and pick the PS5.
 4. On the PS5, open Control Center > Music > Spotify and wait for your playlists.
 
-Load the ELF again after each reboot. You do not need the phone again: the card signs in by itself, which takes about 10 seconds the first time you open it.
+Load the ELF again after each reboot. You do not need the phone again: the card signs in by itself.
 
 ## Remove
 
