@@ -206,9 +206,39 @@
       var shelves = [];
       if (r[0] && r[0].length) shelves.push({ id: LIBRARY_ID, name: S.libraryTitle || 'Your Playlists', items: r[0] });
       shelves = shelves.concat(r[1] || []);
-      homeCache = { shelves: shelves, user: session && session.user, expires: Date.now() + HOME_TTL };
-      return shelves;
+      return addCounts(shelves).then(function () {
+        homeCache = { shelves: shelves, user: session && session.user, expires: Date.now() + HOME_TTL };
+        return shelves;
+      });
     });
+  }
+
+  /* Spotify's home has no track count for albums and shows, and Sony's card then shows "0 songs".
+     Asks for the missing ones, a few at a time. Late answers still reach the cached shelves. */
+  var counts = {}, COUNT_WAIT = 3000, COUNT_AT_ONCE = 8;
+
+  function addCounts(shelves) {
+    var missing = {}, uris, started = Date.now();
+    shelves.forEach(function (s) { s.items.forEach(function (i) {
+      if (i.total != null || (i.type !== 'album' && i.type !== 'show')) return;
+      if (counts[i.uri] != null) i.total = counts[i.uri]; else (missing[i.uri] = missing[i.uri] || []).push(i);
+    }); });
+    uris = Object.keys(missing);
+    if (!uris.length) return Promise.resolve();
+    var failed = 0, asked = uris.length;
+    function next() {
+      var uri = uris.shift();
+      if (!uri) return Promise.resolve();
+      return loadTracks(uri, 0, 1).then(function (t) {
+        if (t.total == null) { failed++; return; }
+        counts[uri] = t.total;
+        missing[uri].forEach(function (i) { i.total = t.total; });
+      }, function () { failed++; }).then(next);
+    }
+    var lines = [];
+    for (var n = 0; n < COUNT_AT_ONCE; n++) lines.push(next());
+    var all = Promise.all(lines).then(function () { log('counts:', asked - failed, 'of', asked, 'in', Date.now() - started, 'ms'); });
+    return within(all, COUNT_WAIT, 'counts').catch(function () {});
   }
 
   function lastPart(uri) { return uri.split(':').pop(); }
@@ -486,17 +516,65 @@
     Promise.resolve().then(function () { delete Function.prototype.m; done(); });
   }
 
+  /* Without PSN, Sony's music page only says "You're not signed in", unless a USB drive is connected.
+     This page alone is told that PSN is signed in; the other menus keep the real state. */
+  function withoutPsn(Page, React) {
+    return function (props) {
+      var now = props && props.connectionStatus;
+      if (now && now.signedIn === 'no' && now.connected !== 'no') props = Object.assign({}, props, { connectionStatus: Object.assign({}, now, { signedIn: 'yes' }) });
+      return React.createElement(Page, props);
+    };
+  }
+
+  /* The page loads when the user first opens it. Its module number differs between firmwares and it
+     exports nothing but an unnamed component, so it is recognised by the styles it creates. */
+  function watchMusicPage() {
+    var m = S.req && S.req.m, c = S.req && S.req.c, React = null, styles = null, loading = [];
+    if (!m || !c) return false;
+    [g.base_dll && g.base_dll.c, c].forEach(function (cache) { for (var k in cache) {
+      var x = cache[k] && cache[k].exports;
+      try {
+        if (!React && x && typeof x.createElement === 'function' && typeof x.useMemo === 'function' && !x.NativeModules) React = x;
+        if (!styles && x && x.NativeModules && x.StyleSheet && typeof x.StyleSheet.create === 'function') styles = x.StyleSheet;
+      } catch (e) {}
+    } });
+    if (!React || !styles) return false;
+    var create = styles.create;
+    function watched(o) {
+      if (o && o.fcMusic && o.connectionStatus && loading.length) loading[loading.length - 1].music = true;
+      return create.apply(this, arguments);
+    }
+    try { styles.create = watched; } catch (e) {}
+    if (styles.create !== watched) return false;
+    Object.keys(m).forEach(function (k) {
+      var make = m[k];
+      if (c[k] || typeof make !== 'function') return;
+      m[k] = function (module) {
+        var me = { music: false };
+        loading.push(me);
+        try { var r = make.apply(this, arguments); } finally { loading.pop(); }
+        if (me.music) {
+          try { module.exports.default = withoutPsn(module.exports.default, React); log('music page opens without PSN'); }
+          catch (e) { log('music page:', e.message); }
+        }
+        return r;
+      };
+    });
+    return true;
+  }
+
   catchRequire(function () {
     var ok = false, c = S.req && S.req.c;
     if (c) for (var k in c) {
       var x = c[k] && c[k].exports;
       try { if (x && x.Account && typeof x.Account.getAccessToken === 'function' && typeof x.Account.isSignedIn === 'function') ok = wrapToken(x.Account, 'getAccessToken') || ok; } catch (e) {}
     }
+    var page = watchMusicPage();
     var nm = nativeModules();
     if (!ok && nm && nm.VshNMPsnAccountModule) ok = wrapToken(nm.VshNMPsnAccountModule, 'GetAccessToken');
     S.ready = ok;
     var plays = wrapPlay(nm && nm.VshNMMediaModule);
-    log('installed, token hook', ok ? 'ok' : 'MISSING', 'play hook', plays ? 'ok' : 'MISSING');
+    log('installed, token hook', ok ? 'ok' : 'MISSING', 'play hook', plays ? 'ok' : 'MISSING', 'page hook', page ? 'ok' : 'MISSING');
   });
 
   /* ---- Where the Spotify session comes from ---- */
@@ -779,6 +857,6 @@
   S.nativeModules = nativeModules;
   S.getSession = getSession;
   S.forget = function () { session = null; homeCache = null; savedFor = null; gaveUp = 0; };
-  S._test = { answer: answer, uriType: uriType, pickImage: pickImage };
+  S._test = { watchMusicPage: watchMusicPage, answer: answer, uriType: uriType, pickImage: pickImage };
   }
 })(globalThis);

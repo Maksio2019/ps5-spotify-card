@@ -8,7 +8,7 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 | --- | --- |
 | ![Songs of a playlist in the music card](images/songs.jpg) | ![The player in the music card](images/player.jpg) |
 
-You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen in Spotify"), use [Spotless](https://github.com/Maksio2019/spotless). np-fake-signin is not needed either.
+You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen in Spotify"), use [Spotless](https://github.com/Maksio2019/spotless). From v0.1.1 on you do not need np-fake-signin either.
 
 > **The first time you open the card after loading the payload, it takes about 10 seconds to show your playlists.** This is normal: it starts Spotify's player and signs in. After that it is quick.
 
@@ -19,7 +19,7 @@ You only need the Spotify app **installed** on the PS5. You do not have to open 
 - **It can freeze the menus.** An earlier build caused a black screen that needed a reboot. That part was rewritten and has loaded cleanly since, but the cause was never proven. Do not load it while a game with unsaved progress is running.
 - **It stores a Spotify login on the PS5**, in `/data/spotify-card/login.json`. This is not your password, but it can be used to sign in to your account. FTP servers for jailbroken consoles usually have no password, so anyone on your network can copy the file while one is running.
 - **Updates can break it.** It depends on Sony's music card and on Spotify services that are not public interfaces.
-- Liking and unliking from the card, and opening artists and shows, are built in but have not been confirmed on a console yet.
+- Opening artists and shows is built in but has not been confirmed on a console yet.
 - Loading it while music plays leaves the song title empty until the next song.
 
 ## Install
@@ -58,13 +58,15 @@ Load the ELF again after each reboot. You do not need the phone again: the card 
 
 ## When something goes wrong
 
-- **"Can't load":** close the card, wait a minute and open it again. If it stays, pick the PS5 on your phone once more.
+- **"Can't load" the first time:** this is normal until you have signed in. Pick the PS5 in the Spotify app on your phone, then open the card again.
+- **"Can't load" later on:** close the card, wait a minute and open it again. If it stays, pick the PS5 on your phone once more.
+- **"You're not signed in":** this is Sony's PSN message. v0.1.0 shows it unless np-fake-signin is running or a USB drive is connected. Update to v0.1.1 or newer.
 - **The menus are stuck:** hold the power button until the second beep. Do not load the ELF again before you have reported the problem.
 - **Reporting:** attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. `card.txt` can contain the IDs of playlists you opened. Never share `login.json`.
 
 ## How it works
 
-The card asks Sony's servers whether Spotify is linked and what to show. Without PSN those requests fail. The payload places a script in the card that answers only those requests, using content fetched from Spotify for your own account. Songs are played by Spotify's own background player on the PS5.
+The card asks Sony's servers whether Spotify is linked and what to show. Without PSN those requests fail. The payload places a script in the card that answers only those requests, using content fetched from Spotify for your own account. Sony's music page also refuses to open without PSN, so the script tells that one page that PSN is signed in; the other menus keep the real state. Songs are played by Spotify's own background player on the PS5.
 
 - `js/spcard.js` is the script.
 - `payload/main.c` and `payload/remote.h` place it in SceShellUI and put it back when the menus restart.
