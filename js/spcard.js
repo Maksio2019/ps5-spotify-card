@@ -27,6 +27,8 @@
   var Q_LIBRARY = ['librarySection', 'cf30ae5396ce435a179a5c7367bcdbf8e8087d08aa59ccb87c92ab095907d19a'];
   var Q_LIST = ['playlistTrackList', '4c8971f3fa68a8a12c424c5dadc1482fb30c27a805165644d62882d5dbaf40e4'];
   var Q_ALBUM = ['albumTrackList', 'eb28035a4d402ad5700f169febb75a6f348e5ac7944ba1a480bd7e74e6747a4b'];
+  var Q_ARTIST = ['artistByUri', '60ecef29c39bda2e8111a3d0c868e7826c8d14171ac9a2222ab7c398453c390b'];
+  var Q_SHOW = ['showTrackList', '8492e7e6d4d9ce8134ed11ce278e4e2604766dadf14c6b78272fe862e6952d50'];
   var Q_USER = ['getUserId', 'bfb7d578d4029c96432714e0a9eecbce74823bd6a9b59d7ce251d583e02870e1'];
 
   var Q_SAVED = ['savedStatus', 'b5ebeaaa6d4562f43d6a7141310b4a5b79af37899d7945670222c6e8a0d4ed28'];
@@ -212,6 +214,13 @@
   function lastPart(uri) { return uri.split(':').pop(); }
 
   /* Returns {items, total} for the tracks of a playlist, album or the liked songs. */
+  function fromTrack(x) {
+    x = x && x.track; if (!x || !x.uri) return null;
+    return { uri: x.uri, name: x.name, type: 'track', image: pickImage(path(x, 'albumOfTrack.coverArt.sources')),
+      artists: (path(x, 'artists.items') || []).map(function (a) { return path(a, 'profile.name'); }).filter(Boolean),
+      explicit: path(x, 'contentRating.label') === 'EXPLICIT', playable: path(x, 'playability.playable') !== false };
+  }
+
   function loadTracks(uri, offset, limit) {
     var type = uriType(uri);
     if (type === 'liked') return web('/me/tracks?limit=' + Math.min(limit, 50) + '&offset=' + offset).then(function (j) {
@@ -220,10 +229,20 @@
     if (type === 'album') return gql(Q_ALBUM, { uri: uri, offset: offset, limit: limit, excludeVideos: true }).then(function (d) {
       var t = path(d, 'albumUnion.tracksV2');
       if (!t) throw new Error('album not available');
-      return { total: t.totalCount, items: (t.items || []).map(function (x) {
-        x = x.track; if (!x) return null;
-        return { uri: x.uri, name: x.name, type: 'track', image: pickImage(path(x, 'albumOfTrack.coverArt.sources')),
-          artists: (path(x, 'artists.items') || []).map(function (a) { return path(a, 'profile.name'); }).filter(Boolean),
+      return { total: t.totalCount, items: (t.items || []).map(fromTrack).filter(Boolean) };
+    });
+    if (type === 'artist') return gql(Q_ARTIST, { uri: uri, includeTopTrackCoverArt: true }).then(function (d) {
+      var t = path(d, 'artistUnion.discography.topTracks.items');
+      if (!t) throw new Error('artist not available');
+      t = t.map(fromTrack).filter(Boolean);
+      return { total: t.length, items: t.slice(offset, offset + limit) };
+    });
+    if (type === 'show') return gql(Q_SHOW, { uri: uri, offset: offset, limit: limit, mediaType: 'AUDIO' }).then(function (d) {
+      var t = path(d, 'podcastUnionV2.episodesV2'), show = path(d, 'podcastUnionV2.name');
+      if (!t || !t.items) throw new Error('show not available');
+      return { total: t.totalCount, items: t.items.map(function (x) {
+        x = path(x, 'entity.data'); if (!x || !x.uri) return null;
+        return { uri: x.uri, name: x.name, type: 'episode', image: pickImage(path(x, 'coverArt.sources')), artists: show ? [show] : [],
           explicit: path(x, 'contentRating.label') === 'EXPLICIT', playable: path(x, 'playability.playable') !== false };
       }).filter(Boolean) };
     });
@@ -285,11 +304,19 @@
     songs[i.uri] = i;
   }
 
-  function cardDetail(uri, offset, limit) {
+  function cardDetail(uri, offset, limit, opened) {
     var kind = uriType(uri);
     /* The song being played. A card without name and artists makes Sony's code keep the ones the
        player reported; empty ones would blank them. */
-    if (kind === 'track' || kind === 'episode') return Promise.resolve(Object.assign(card(songs[uri] || { uri: uri, type: kind }), { partnerName: 'spotify' }));
+    if (kind === 'track' || kind === 'episode') {
+      var song = songs[uri] || findItem(uri) || { uri: uri, type: kind }, one = Object.assign(card(song), { partnerName: 'spotify' });
+      /* Shelves can hold single songs. Sony's card opens those as a list too. */
+      if (opened) {
+        one.total = one.songCount = 1;
+        one.strands = [{ id: 'tracks', name: song.name, partnerName: 'spotify', total: 1, cards: offset ? [] : [card(song, uri)] }];
+      }
+      return Promise.resolve(one);
+    }
     return loadTracks(uri, offset, limit).then(function (t) {
       var order = trackOrder[uri] = trackOrder[uri] || [];
       t.items.forEach(function (i, n) { order[offset + n] = i.uri; remember(i); });
@@ -365,7 +392,7 @@
     }
     if (/\/mc\/cards\//.test(p)) {
       if (partner !== 'spotify' && !uriType(q.uri)) return null;
-      return cardDetail(q.uri, +q.offset || 0, +q.limit || 25).then(function (b) { return { status: 200, body: b }; });
+      return cardDetail(q.uri, +q.offset || 0, +q.limit || 25, !!q.limit).then(function (b) { return { status: 200, body: b }; });
     }
     if (partner !== 'spotify') return null;
     if (/\/mc\/library$/.test(p)) {

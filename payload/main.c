@@ -283,6 +283,11 @@ static int hermes_ready(pid_t pid) {
 
 /* ---- main ---- */
 
+static long uptime(void) {
+    struct timespec t;
+    return clock_gettime(CLOCK_MONOTONIC, &t) ? -1 : (long)t.tv_sec;
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     syscall(SYS_thr_set_name, -1, "spotify-card.elf");
@@ -296,7 +301,7 @@ int main(void) {
     unlink(DIR "/log.txt");
     unlink(DIR "/card.txt");
     unlink(DIR "/stop");
-    say("start, firmware %08x", kernel_get_fw_version());
+    say("start, firmware %08x, console on for %ld s", kernel_get_fw_version(), uptime());
 
     pthread_t t;
     pthread_create(&t, NULL, server_thread, (void *)(intptr_t)s);

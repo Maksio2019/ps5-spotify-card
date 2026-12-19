@@ -1,6 +1,6 @@
 # PS5 Spotify card
 
-Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists, can start songs, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
+Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists and recommendations, can start songs and podcast episodes, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
 
 ![Your playlists in the PS5 music card](images/playlists.jpg)
 
@@ -8,7 +8,7 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 | --- | --- |
 | ![Songs of a playlist in the music card](images/songs.jpg) | ![The player in the music card](images/player.jpg) |
 
-You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen in Spotify"), use [Spotless](https://github.com/Maksio2019/spotless).
+You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen in Spotify"), use [Spotless](https://github.com/Maksio2019/spotless). np-fake-signin is not needed either.
 
 > **This is a beta.** It has been tested on one console: firmware 13.60 with Spotify 01.020.000. Other versions may work, but nobody has tried them.
 
@@ -17,7 +17,7 @@ You only need the Spotify app **installed** on the PS5. You do not have to open 
 - **It can freeze the menus.** An earlier build caused a black screen that needed a reboot. That part was rewritten and has loaded cleanly since, but the cause was never proven. Do not load it while a game with unsaved progress is running.
 - **It stores a Spotify login on the PS5**, in `/data/spotify-card/login.json`. This is not your password, but it can be used to sign in to your account. FTP servers for jailbroken consoles usually have no password, so anyone on your network can copy the file while one is running.
 - **Updates can break it.** It depends on Sony's music card and on Spotify services that are not public interfaces.
-- Liking and unliking from the card is built in, but has not been confirmed on a console yet.
+- Liking and unliking from the card, and opening artists and shows, are built in but have not been confirmed on a console yet.
 - Loading it while music plays leaves the song title empty until the next song.
 
 ## Install
