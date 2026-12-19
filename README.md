@@ -12,7 +12,7 @@ You only need the Spotify app **installed** on the PS5. You do not have to open 
 
 > **The first time you open the card after loading the payload, it takes about 10 seconds to show your playlists.** This is normal: it starts Spotify's player and signs in. After that it is quick.
 
-> **This is a beta.** It has been tested on one console: firmware 13.60 with Spotify 01.020.000. Other versions may work, but nobody has tried them.
+> **Tested on one console:** firmware 13.60 with Spotify 01.020.000. Other versions may work, but nobody has tried them.
 
 ## Before you use it
 
