@@ -1,0 +1,63 @@
+"""Builds payload/server.c for Linux and checks who it answers."""
+import http.client, os, socket, subprocess, sys, tempfile, time
+here = os.path.dirname(os.path.abspath(__file__))
+d = tempfile.mkdtemp(); data = d + "/data"; os.makedirs(data + "/dev")
+key = "0123456789abcdef" * 2
+open(d + "/t.c", "w").write("""#include <string.h>
+#include <stdint.h>
+#include "server.h"
+int main(void){strcpy(g_key,"%s");int s=listen_local();if(s<0)return 3;server_thread((void*)(intptr_t)s);}""" % key)
+subprocess.check_call(["clang-18", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", '-DDIR="%s"' % data, "-DPORT=18098", "-I" + here + "/../payload", d + "/t.c", here + "/../payload/server.c", "-lpthread", "-o", d + "/t"])
+open(data + "/session.json", "w").write('{"token":"secret"}')
+p = subprocess.Popen([d + "/t"]); time.sleep(0.5)
+bad = 0
+def ok(what, a, b):
+    global bad
+    print("ok  " if a == b else "FAIL", what, "" if a == b else (a, b)); bad += a != b
+def ask(method, path, headers, body=None):
+    c = http.client.HTTPConnection("127.0.0.1", 18098, timeout=8); c.request(method, path, body, headers); r = c.getresponse(); return r.status, r.read()
+K = {"X-Spcard": key}
+try:
+    ok("session with key", ask("GET", "/session", K), (200, b'{"token":"secret"}'))
+    ok("session without key", ask("GET", "/session", {}), (403, b""))
+    ok("session with wrong key", ask("GET", "/session", {"X-Spcard": key[:-1] + "0"}), (403, b""))
+    ok("session with shortened key", ask("GET", "/session", {"X-Spcard": key[:8]}), (403, b""))
+    ok("key in the body does not count", ask("POST", "/log", {}, "\r\nX-Spcard: %s\r\n" % key), (403, b""))
+    ok("other files", ask("GET", "/../../etc/passwd", K)[0], 404)
+    ok("no dev command", ask("GET", "/dev", K)[0], 404)
+    open(data + "/dev/cmd.js", "w").write("return 1")
+    ok("dev command", ask("GET", "/dev", K), (200, b"return 1"))
+    big = "x" * 60000
+    ok("dev result", ask("POST", "/dev", K, big)[0], 200)
+    ok("dev result saved", open(data + "/dev/out.txt").read(), big + "\n")
+    ok("log", (ask("POST", "/log", K, "hello")[0], open(data + "/card.txt").read()), (200, "hello\n"))
+    L = '{"canonical_username":"a","credentials":"b"}'; path = data + "/login.json"
+    ok("no login yet", ask("GET", "/login", K)[0], 404)
+    ok("login needs the key", (ask("POST", "/login", {}, L)[0], os.path.exists(path)), (403, False))
+    ok("login saved", (ask("POST", "/login", K, L)[0], ask("GET", "/login", K)), (200, (200, L.encode())))
+    ok("login readable by its owner only", oct(os.stat(path).st_mode & 0o777), "0o600")
+    ok("login not given without key", ask("GET", "/login", {}), (403, b""))
+    ok("junk is not saved", (ask("POST", "/login", K, "x")[0], ask("POST", "/login", K, "{" + "x" * 5000)[0], open(path).read()), (500, 500, L))
+    L2 = L.replace('"b"', '"new"')
+    ok("a login that works is kept", (ask("POST", "/login", K, L2)[0], open(path).read()), (200, L))
+    ask("POST", "/login-failed", K, "")
+    ok("a failed login is replaced", (ask("POST", "/login", K, L2)[0], open(path).read()), (200, L2))
+    ok("and the new one is kept again", (ask("POST", "/login", K, L)[0], open(path).read()), (200, L2))
+    other = L.replace('"a"', '"ab"')
+    ok("another user replaces it", (ask("POST", "/login", K, other)[0], open(path).read()), (200, other))
+    ok("only one card starts the player", (ask("POST", "/start", K, "")[0], ask("POST", "/start", K, "")[0]), (200, 409))
+    ok("login kept: nobody was seen signed in", (ask("POST", "/signed-out", K, "0")[0], os.path.exists(path)), (409, True))
+    ask("POST", "/seen", K, "7")
+    ok("login kept: another player", (ask("POST", "/signed-out", K, "8")[0], os.path.exists(path)), (409, True))
+    ok("login deleted after signing out", (ask("POST", "/signed-out", K, "7")[0], os.path.exists(path), os.path.exists(path + ".new")), (200, False, False))
+    s = socket.create_connection(("127.0.0.1", 18098)); s.sendall(b"GET /session HTT"); t = time.time()
+    ok("a stuck client does not block the rest", ask("GET", "/session", K)[0], 200); ok("recovered in time", time.time() - t < 5, True)
+    for junk in (b"\r\n\r\n", b"POST /log HTTP/1.1\r\nContent-Length: -5\r\n\r\n", b"POST /log HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\n", b"A" * 200000):
+        j = socket.create_connection(("127.0.0.1", 18098))
+        try: j.sendall(junk); j.shutdown(1); j.recv(100)
+        except OSError: pass
+        j.close()
+    ok("alive after junk", (p.poll(), ask("GET", "/session", K)[0]), (None, 200))
+    ok("second copy refuses to start", subprocess.call([d + "/t"]), 3)
+finally: p.kill()
+print("FAILED" if bad else "ALL PASSED"); sys.exit(bad != 0)

@@ -1,0 +1,90 @@
+# PS5 Spotify card
+
+Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists, can start songs, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
+
+![Your playlists in the PS5 music card](images/playlists.jpg)
+
+| Songs in a playlist | Now playing |
+| --- | --- |
+| ![Songs of a playlist in the music card](images/songs.jpg) | ![The player in the music card](images/player.jpg) |
+
+You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen in Spotify"), use [Spotless](https://github.com/Maksio2019/spotless).
+
+> **This is a beta.** It has been tested on one console: firmware 13.60 with Spotify 01.020.000. Other versions may work, but nobody has tried them.
+
+## Before you use it
+
+- **It can freeze the menus.** An earlier build caused a black screen that needed a reboot. That part was rewritten and has loaded cleanly since, but the cause was never proven. Do not load it while a game with unsaved progress is running.
+- **It stores a Spotify login on the PS5**, in `/data/spotify-card/login.json`. This is not your password, but it can be used to sign in to your account. FTP servers for jailbroken consoles usually have no password, so anyone on your network can copy the file while one is running.
+- **Updates can break it.** It depends on Sony's music card and on Spotify services that are not public interfaces.
+- Liking and unliking from the card is built in, but has not been confirmed on a console yet.
+- Loading it while music plays leaves the song title empty until the next song.
+
+## Install
+
+You need a PS5 with a working jailbreak, an ELF loader and a package installer.
+
+### 1. Get the Spotify app
+
+This project does not include or download Spotify. Skip this step if Spotify 01.020.000 is already installed.
+
+1. Download **PPSA05688 version 01.020.000** from PROSPEROPatches or another source. Put every file for that version in one new folder, keep the original filenames and do not mix versions.
+2. The download comes in pieces that have to be merged into one package. Use the merge tool from Spotless (needs Python 3.9 or later, run it in a terminal):
+
+   ```sh
+   git clone https://github.com/Maksio2019/spotless
+   cd spotless
+   python3 tools/merge_pkg.py ../spotify-01.020.000 --output ../Spotify-01.020.000-MERGED.pkg --expect-version 01.020.000
+   ```
+
+   Replace `../spotify-01.020.000` with the folder from step 1. The tool checks the pieces against their CRC file. [Prepare a Spotify package](https://github.com/Maksio2019/spotless/blob/main/docs/PACKAGES.md) lists the files you need and explains its errors.
+3. Install the merged package with your usual package installer.
+
+### 2. Load the card
+
+1. Download `spotify-card.elf` from [Releases](https://github.com/Maksio2019/ps5-spotify-card/releases).
+2. Send it to your ELF loader (port 9021) after your other payloads. The menus reload once.
+3. Open Spotify on your phone, on the same network, play a song and pick the PS5.
+4. On the PS5, open Control Center > Music > Spotify and wait for your playlists.
+
+Load the ELF again after each reboot. You do not need the phone again: the card signs in by itself, which takes about 10 seconds the first time you open it.
+
+## Remove
+
+1. Delete the folder `/data/spotify-card` and reboot without loading the ELF.
+2. To make the stored login useless, use "Sign out everywhere" on your Spotify account page.
+
+## When something goes wrong
+
+- **"Can't load":** close the card, wait a minute and open it again. If it stays, pick the PS5 on your phone once more.
+- **The menus are stuck:** hold the power button until the second beep. Do not load the ELF again before you have reported the problem.
+- **Reporting:** attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. `card.txt` can contain the IDs of playlists you opened. Never share `login.json`.
+
+## How it works
+
+The card asks Sony's servers whether Spotify is linked and what to show. Without PSN those requests fail. The payload places a script in the card that answers only those requests, using content fetched from Spotify for your own account. Songs are played by Spotify's own background player on the PS5.
+
+- `js/spcard.js` is the script.
+- `payload/main.c` and `payload/remote.h` place it in SceShellUI and put it back when the menus restart.
+- `payload/server.c` is a small server on 127.0.0.1 that stores the login for the script. Every request needs a key made at each start.
+
+Your Spotify token is only sent to Spotify. The placeholder PSN token never leaves the console.
+
+## Build
+
+Needs Linux or WSL, [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), LLVM and Python 3:
+
+```sh
+bash payload/build.sh            # writes out/spotify-card.elf
+python3 test/server_test.py      # needs clang-18
+```
+
+## Credits
+
+Attaching to SceShellUI and finding the hook are adapted from [ps5-discord-ng](https://github.com/geodox/ps5-discord-ng) (MIT, see `payload/LICENSE.ps5-discord-ng`). `payload/shellui_coord.h` is MIT licensed and comes from the same project.
+
+Not affiliated with Sony or Spotify. No files from either are included.
+
+## License
+
+[MIT](LICENSE).

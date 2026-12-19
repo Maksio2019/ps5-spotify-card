@@ -1,0 +1,187 @@
+/* Files and the local HTTP server used by the injected script. No PS5 specifics, so it is tested on a PC. */
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "server.h"
+
+#define DEV      DIR "/dev"
+#define LOGIN    DIR "/login.json"
+#define MAX_FILE 0x80000u
+
+char g_key[33];
+
+/* ---- files ---- */
+
+char *read_file(const char *path, size_t *len) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return NULL;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > (off_t)MAX_FILE) { close(fd); return NULL; }
+    char *b = malloc((size_t)st.st_size + 1);
+    size_t n = 0;
+    while (b && n < (size_t)st.st_size) {
+        ssize_t r = read(fd, b + n, (size_t)st.st_size - n);
+        if (r <= 0) break;
+        n += (size_t)r;
+    }
+    close(fd);
+    if (!b || n != (size_t)st.st_size) { free(b); return NULL; }
+    b[n] = 0;
+    if (len) *len = n;
+    return b;
+}
+
+int exists(const char *p) { struct stat st; return stat(p, &st) == 0; }
+
+/* ---- remembered Spotify login ----
+ * `seen` is the player that was last seen signed in. If that same player is signed out later, the
+ * user has signed out and the login is deleted. Any other signed-out player has just started. */
+
+static long seen;
+
+/* A saved login that works is never replaced: one saved after a song was started from the card
+ * could still sign in later, but Spotify gave it no tokens. `failed` allows a new one. */
+static int failed;
+
+/* The script always writes the name first, so everything up to the first comma is the user. */
+static int same_user(const char *a, const char *b) {
+    const char *end = strchr(a, ',');
+    return end && !strncmp(a, b, (size_t)(end - a) + 1);
+}
+static time_t last_start;
+
+static int save_login(const char *b, size_t n) {
+    if (!n || n > 4096 || b[0] != '{') return 0;
+    size_t have = 0;
+    char *old = read_file(LOGIN, &have);
+    int keep = old && !failed && same_user(old, b);
+    free(old);
+    if (keep) return 1;
+    unlink(LOGIN ".new");
+    int fd = open(LOGIN ".new", O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0) return 0;
+    int ok = write(fd, b, n) == (ssize_t)n;
+    ok = !fsync(fd) && ok;
+    ok = !close(fd) && ok;
+    if (ok && !rename(LOGIN ".new", LOGIN)) { failed = 0; return 1; }
+    unlink(LOGIN ".new");
+    return 0;
+}
+
+/* Two cards run at once. Only one may start the player or sign it in: a second start would end the first. */
+static int may_start(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if (last_start && t.tv_sec - last_start < 25) return 0;
+    last_start = t.tv_sec ? t.tv_sec : 1;
+    return 1;
+}
+
+/* ---- local server for the injected script ---- */
+
+static void answer(int fd, int status, const char *type, const char *body, size_t len) {
+    char h[256];
+    int n = snprintf(h, sizeof(h), "HTTP/1.1 %d X\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", status, type, len);
+    if (send(fd, h, (size_t)n, MSG_NOSIGNAL) != n) return;
+    while (len) {
+        ssize_t w = send(fd, body, len, MSG_NOSIGNAL);
+        if (w <= 0) return;
+        body += w;
+        len -= (size_t)w;
+    }
+}
+static void answer_file(int fd, const char *path, const char *type) {
+    size_t n = 0;
+    char *b = read_file(path, &n);
+    if (b) answer(fd, 200, type, b, n);
+    else answer(fd, 404, type, "", 0);
+    free(b);
+}
+
+static void serve_one(int fd) {
+    static char req[0x20000];
+    struct timeval tv = {3, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    size_t n = 0, need = 0;
+    char *body = NULL;
+    while (n < sizeof(req) - 1) {
+        ssize_t r = recv(fd, req + n, sizeof(req) - 1 - n, 0);
+        if (r <= 0) break;
+        n += (size_t)r;
+        req[n] = 0;
+        if (!body && (body = strstr(req, "\r\n\r\n"))) {
+            body += 4;
+            char *cl = strcasestr(req, "\r\ncontent-length:");
+            long v = cl && cl < body ? strtol(cl + 17, NULL, 10) : 0;
+            if (v < 0 || (size_t)v > sizeof(req)) return;
+            need = (size_t)(body - req) + (size_t)v;
+        }
+        if (body && n >= need) break;
+    }
+    if (!body) return;
+    /* A web page could reach this port too, so nothing is answered without the key. */
+    char want[64];
+    snprintf(want, sizeof(want), "\r\nx-spcard: %s\r\n", g_key);
+    char *hit = strcasestr(req, want);
+    if (!hit || hit + strlen(want) > body - 2) { answer(fd, 403, "text/plain", "", 0); return; }
+
+    if (!strncmp(req, "GET /session ", 13)) answer_file(fd, DIR "/session.json", "application/json");
+    else if (!strncmp(req, "GET /login ", 11)) answer_file(fd, LOGIN, "application/json");
+    else if (!strncmp(req, "POST /login ", 12)) answer(fd, save_login(body, n - (size_t)(body - req)) ? 200 : 500, "text/plain", "", 0);
+    else if (!strncmp(req, "POST /signed-out ", 17)) {
+        int left = seen > 0 && strtol(body, NULL, 10) == seen;
+        if (left) { unlink(LOGIN); seen = 0; }
+        answer(fd, left ? 200 : 409, "text/plain", "", 0);
+    } else if (!strncmp(req, "POST /login-failed ", 19)) {
+        failed = 1;
+        answer(fd, 200, "text/plain", "", 0);
+    } else if (!strncmp(req, "POST /seen ", 11)) {
+        seen = strtol(body, NULL, 10);
+        answer(fd, 200, "text/plain", "", 0);
+    } else if (!strncmp(req, "POST /start ", 12)) answer(fd, may_start() ? 200 : 409, "text/plain", "", 0);
+    else if (!strncmp(req, "GET /dev ", 9)) answer_file(fd, DEV "/cmd.js", "text/plain");
+    else if (!strncmp(req, "POST /log ", 10) || !strncmp(req, "POST /dev ", 10)) {
+        int dev = req[6] == 'd';
+        if (!dev || exists(DEV)) {
+            FILE *f = fopen(dev ? DEV "/out.txt" : DIR "/card.txt", "a");
+            if (f) {
+                fwrite(body, 1, n - (size_t)(body - req), f);
+                fputc('\n', f);
+                fclose(f);
+            }
+        }
+        answer(fd, 200, "text/plain", "", 0);
+    } else answer(fd, 404, "text/plain", "", 0);
+}
+
+void *server_thread(void *arg) {
+    int s = (int)(intptr_t)arg;
+    for (;;) {
+        int c = accept(s, NULL, NULL);
+        if (c < 0) { usleep(200000); continue; }
+        serve_one(c);
+        close(c);
+    }
+    return NULL;
+}
+
+int listen_local(void) {
+    int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    if (s < 0) return -1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    if (bind(s, (struct sockaddr *)&a, sizeof(a)) || listen(s, 16)) { close(s); return -1; }
+    return s;
+}
