@@ -19,7 +19,7 @@ You only need the Spotify app **installed** on the PS5. You do not have to open 
 - **It can freeze the menus.** An earlier build caused a black screen that needed a reboot. That part was rewritten and has loaded cleanly since, but the cause was never proven. Do not load it while a game with unsaved progress is running.
 - **It stores a Spotify login on the PS5**, in `/data/spotify-card/login.json`. This is not your password, but it can be used to sign in to your account. FTP servers for jailbroken consoles usually have no password, so anyone on your network can copy the file while one is running.
 - **Updates can break it.** It depends on Sony's music card and on Spotify services that are not public interfaces.
-- Opening artists and shows is built in but has not been confirmed on a console yet.
+- Opening podcast shows is built in but has not been confirmed on a console yet.
 - Loading it while music plays leaves the song title empty until the next song.
 
 ## Install
