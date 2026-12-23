@@ -17,6 +17,7 @@
 
 #define DEV      DIR "/dev"
 #define LOGIN    DIR "/login.json"
+#define SHELVES  DIR "/shelves.json"
 #define MAX_FILE 0x80000u
 
 char g_key[33];
@@ -61,22 +62,43 @@ static int same_user(const char *a, const char *b) {
 }
 static time_t last_start;
 
+/* Readable by its owner only. The old file stays until the new one is complete. */
+static int save_file(const char *path, const char *b, size_t n) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "%s.new", path);
+    unlink(tmp);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0) return 0;
+    size_t done = 0;
+    while (done < n) {
+        ssize_t w = write(fd, b + done, n - done);
+        if (w <= 0) break;
+        done += (size_t)w;
+    }
+    int ok = done == n;
+    ok = !fsync(fd) && ok;
+    ok = !close(fd) && ok;
+    if (ok && !rename(tmp, path)) return 1;
+    unlink(tmp);
+    return 0;
+}
+
+/* The last shelves, shown while the player signs in. They belong to the remembered login and go with it. */
+static int save_shelves(const char *b, size_t n) {
+    return n && b[0] == '{' && exists(LOGIN) && save_file(SHELVES, b, n);
+}
+
 static int save_login(const char *b, size_t n) {
     if (!n || n > 4096 || b[0] != '{') return 0;
     size_t have = 0;
     char *old = read_file(LOGIN, &have);
-    int keep = old && !failed && same_user(old, b);
+    int same = old && same_user(old, b);
     free(old);
-    if (keep) return 1;
-    unlink(LOGIN ".new");
-    int fd = open(LOGIN ".new", O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) return 0;
-    int ok = write(fd, b, n) == (ssize_t)n;
-    ok = !fsync(fd) && ok;
-    ok = !close(fd) && ok;
-    if (ok && !rename(LOGIN ".new", LOGIN)) { failed = 0; return 1; }
-    unlink(LOGIN ".new");
-    return 0;
+    if (same && !failed) return 1;
+    if (!same) unlink(SHELVES);
+    if (!save_file(LOGIN, b, n)) return 0;
+    failed = 0;
+    return 1;
 }
 
 /* Two cards run at once. Only one may start the player or sign it in: a second start would end the first. */
@@ -110,7 +132,7 @@ static void answer_file(int fd, const char *path, const char *type) {
 }
 
 static void serve_one(int fd) {
-    static char req[0x20000];
+    static char req[0x40000];
     struct timeval tv = {3, 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
@@ -140,9 +162,11 @@ static void serve_one(int fd) {
     if (!strncmp(req, "GET /session ", 13)) answer_file(fd, DIR "/session.json", "application/json");
     else if (!strncmp(req, "GET /login ", 11)) answer_file(fd, LOGIN, "application/json");
     else if (!strncmp(req, "POST /login ", 12)) answer(fd, save_login(body, n - (size_t)(body - req)) ? 200 : 500, "text/plain", "", 0);
+    else if (!strncmp(req, "GET /shelves ", 13)) answer_file(fd, SHELVES, "application/json");
+    else if (!strncmp(req, "POST /shelves ", 14)) answer(fd, n == need && save_shelves(body, n - (size_t)(body - req)) ? 200 : 409, "text/plain", "", 0);
     else if (!strncmp(req, "POST /signed-out ", 17)) {
         int left = seen > 0 && strtol(body, NULL, 10) == seen;
-        if (left) { unlink(LOGIN); seen = 0; }
+        if (left) { unlink(LOGIN); unlink(SHELVES); seen = 0; }
         answer(fd, left ? 200 : 409, "text/plain", "", 0);
     } else if (!strncmp(req, "POST /login-failed ", 19)) {
         failed = 1;

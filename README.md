@@ -10,14 +10,14 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 
 You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen in Spotify"), use [Spotless](https://github.com/Maksio2019/spotless). From v0.1.1 on you do not need np-fake-signin either.
 
-> **The first time you open the card after loading the payload, it takes a few seconds to show your playlists.** This is normal: it starts Spotify's player and signs in. After that it is quick. Up to v0.1.1 it took about 10 seconds.
+> **The very first time, it takes a few seconds to show your playlists.** After that the card shows them at once, even after a reboot: it keeps the last ones and loads new ones in the background. Playing a song right after a reboot can still take a few seconds, because Spotify's player has to sign in first.
 
 > **Tested on one console:** firmware 13.60 with Spotify 01.020.000. Other versions may work, but nobody has tried them.
 
 ## Before you use it
 
 - **It can freeze the menus.** An earlier build caused a black screen that needed a reboot. That part was rewritten and the black screen has not come back, but the cause was never proven. Sometimes the menus also restart a second time while the card loads; it still works afterwards. Do not load it while a game with unsaved progress is running.
-- **It stores a Spotify login on the PS5**, in `/data/spotify-card/login.json`. This is not your password, but it can be used to sign in to your account. FTP servers for jailbroken consoles usually have no password, so anyone on your network can copy the file while one is running.
+- **It stores a Spotify login on the PS5**, in `/data/spotify-card/login.json`. This is not your password, but it can be used to sign in to your account. FTP servers for jailbroken consoles usually have no password, so anyone on your network can copy the file while one is running. The names of your playlists are kept next to it in `shelves.json`.
 - **Updates can break it.** It depends on Sony's music card and on Spotify services that are not public interfaces.
 - Loading it while music plays leaves the song title empty until the next song.
 
@@ -61,7 +61,7 @@ Load the ELF again after each reboot. You do not need the phone again: the card 
 - **"Can't load" later on:** check that the PS5 is online, including any DNS payload you use. Then close the card, wait a minute and open it again. If it stays, pick the PS5 on your phone once more.
 - **"You're not signed in":** this is Sony's PSN message. v0.1.0 shows it unless np-fake-signin is running or a USB drive is connected. Update to v0.1.1 or newer.
 - **The menus are stuck:** hold the power button until the second beep. Do not load the ELF again before you have reported the problem.
-- **Reporting:** attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. `card.txt` can contain the IDs of playlists you opened. Never share `login.json`.
+- **Reporting:** attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. `card.txt` can contain the IDs of playlists you opened. Never share `login.json` or `shelves.json`.
 
 ## How it works
 

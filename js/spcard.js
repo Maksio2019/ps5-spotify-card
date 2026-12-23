@@ -196,13 +196,41 @@
 
   /* Shelves older than HOME_TTL are still shown at once, up to HOME_STALE, while new ones load for the next time. */
   var HOME_TTL = 5 * 60 * 1000, HOME_STALE = 30 * 60 * 1000, homeCache = null, homeLoad = null;
+  var SAVED_FOR = 3 * 24 * 3600 * 1000, savedTried = false;
   var LIBRARY_ID = 'your-playlists';
 
   function loadShelves() {
     var c = homeCache, late = c ? Date.now() - c.expires : 0;
+    if (c && c.saved) return Promise.resolve(c.shelves);
+    if (!c && !savedTried) { savedTried = true; return savedOrNew(); }
     if (!c || c.user !== (session && session.user) || late >= HOME_STALE) return refreshShelves();
     if (late >= 0) refreshShelves().catch(function (e) { log('refresh:', e.message); });
     return Promise.resolve(c.shelves);
+  }
+
+  /* Starting the player and signing in takes seconds. Until then the first opening shows the
+     shelves of the last time, which the payload keeps. New ones load meanwhile. */
+  function savedOrNew() {
+    var fresh = refreshShelves();
+    fresh.catch(function () { if (homeCache && homeCache.saved) homeCache = null; });
+    return local('/shelves').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (!d || !d.user || !d.shelves || !d.shelves.length || Math.abs(Date.now() - d.at) > SAVED_FOR) return fresh;
+      return (session ? Promise.resolve(session.user) : savedLogin().then(function (l) { return l && l.canonical_username; })).then(function (user) {
+        if (user !== d.user) return fresh;
+        d.shelves.forEach(function (s) { s.items.forEach(function (i) { if (i.type === 'album' && i.total != null && counts[i.uri] == null) counts[i.uri] = i.total; }); });
+        if (!homeLoad) return fresh; /* the new ones were quicker */
+        homeCache = { shelves: d.shelves, user: d.user, expires: 0, saved: true };
+        log('showing the saved shelves');
+        return d.shelves;
+      });
+    }).catch(function () { return fresh; });
+  }
+
+  function saveShelves(shelves) {
+    if (!session || !session.user) return;
+    var text = JSON.stringify({ user: session.user, at: Date.now(), shelves: shelves });
+    if (text.length > 80000) return; /* the payload takes 256 KB, and a character can need three bytes */
+    local('/shelves', text).catch(function () {});
   }
 
   /* Requests that come while the shelves are loading share that load. */
@@ -216,7 +244,7 @@
   }
 
   /* Also keeps a load that is still running from bringing the old content back. */
-  function dropCaches() { homeCache = homeLoad = null; dropPages(); }
+  function dropCaches() { homeCache = homeLoad = null; savedTried = false; dropPages(); }
 
   function fetchShelves() {
     var zone = 'UTC';
@@ -231,7 +259,7 @@
       var shelves = [];
       if (r[0] && r[0].length) shelves.push({ id: LIBRARY_ID, name: S.libraryTitle || 'Your Playlists', items: r[0] });
       shelves = shelves.concat(r[1] || []);
-      return addCounts(shelves).then(function () { return shelves; });
+      return addCounts(shelves).then(function () { if (r[0] && r[1]) saveShelves(shelves); return shelves; });
     });
   }
 
@@ -505,7 +533,7 @@
       return gql(saved ? M_SAVE : M_REMOVE, { uri: uri }, true).then(function (d) {
         if (!path(d, (saved ? 'curateItems' : 'uncurateItems') + '.responses.0.context')) throw new Error('Spotify did not save the change');
       });
-    })).then(function () { if (type !== 'track') dropCaches(); else dropPages(); return {}; });
+    })).then(function () { if (type !== 'track') { dropCaches(); savedTried = true; } else dropPages(); return {}; });
   }
 
   g.fetch = function (input, init) {
@@ -514,8 +542,8 @@
     var a = null;
     try { a = answer(url, method); } catch (e) { log('answer:', e.message); a = Promise.resolve({ status: 502, body: {} }); }
     if (a) {
-      var what = method + ' ' + url.split('?')[0].replace(/^https:\/\/[^\/]+/, '');
-      return a.then(function (r) { log(what, r.status); return reply(r.status, r.body, url); },
+      var what = method + ' ' + url.split('?')[0].replace(/^https:\/\/[^\/]+/, ''), asked = Date.now();
+      return a.then(function (r) { log(what, r.status, 'in', Date.now() - asked, 'ms'); return reply(r.status, r.body, url); },
         function (e) { log(what, 'failed:', e && e.message); return reply(502, { error: { message: 'Spotify unavailable' } }, url); });
     }
     if (carriesFake(init && init.headers) || carriesFake(input && input.headers)) return Promise.reject(psnError || new Error('not signed in'));
@@ -750,17 +778,18 @@
       return local('/start', '').then(function (r) {
         if (!r.ok) return null; /* the other card is doing it */
         return (running ? Promise.resolve(running) : startPlayer()).then(function (i) {
+          log('player ready after', Date.now() - began, 'ms');
           return keepTrying(function () {
             return askPlayer(i.srcId, { func: SIGN_IN, args: [l.canonical_username, l.credentials] }, function (m, ours) { return ours || undefined; });
           }, 3);
-        }).then(function (ok) { if (!ok) throw new Error('the player did not take the login'); });
+        }).then(function (ok) { if (!ok) throw new Error('the player did not take the login'); log('login handed over after', Date.now() - began, 'ms'); });
       }).then(function () { return keepTrying(function () { return player().then(function (i) { return i ? askToken(i) : null; }); }, 12, 3); }).then(function (t) {
         if (!t) {
           local('/login-failed', '').catch(function () {});
           throw new Error('no token for the saved login (' + lastTry + ')');
         }
         log('signed in with the remembered login in', Date.now() - began, 'ms');
-        return t;
+        return { token: t.token, expiresIn: t.expiresIn, user: l.canonical_username }; /* no need to ask who it is */
       }).catch(function (e) { gaveUp = Date.now(); log('restore login:', e.message); return null; });
     });
   }
@@ -905,7 +934,8 @@
       setTimeout(dev, 1000);
     }, function () { setTimeout(dev, 5000); });
   }
-  S.onLog = function (line) { local('/log', '[' + id + '] ' + line).catch(function () {}); };
+  var born = Date.now();
+  S.onLog = function (line) { local('/log', '[' + id + '] ' + ((Date.now() - born) / 1000).toFixed(2) + ' ' + line).catch(function () {}); };
   S.start = dev;
   S.run = run;
   setTimeout(dev, 500);

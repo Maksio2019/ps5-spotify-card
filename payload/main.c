@@ -345,7 +345,8 @@ int main(void) {
     int rc = pid > 0 && hermes_ready(pid) ? install(pid) : -1;
     if (rc < 0) { toast("Spotify card: install failed, see /data/spotify-card/log.txt"); return 1; }
     /* The card is already loaded, so the menus have to start once more with the hook in place. */
-    shellui_coord_request("Spotify card", pid, 0, 0);
+    /* One second for the notice, without the usual 3.5 seconds of waiting for other payloads. */
+    shellui_coord_request("Spotify card", pid, SHELLUI_COORD_IMMEDIATE, SHELLUI_COORD_IMMEDIATE);
 
     time_t restarts[4] = {0};
     for (unsigned tick = 0;; tick++) {
