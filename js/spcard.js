@@ -228,7 +228,13 @@
 
   function saveShelves(shelves) {
     if (!session || !session.user) return;
-    var text = JSON.stringify({ user: session.user, at: Date.now(), shelves: shelves });
+    /* Spotify sends whole biographies as descriptions. The start is enough here. */
+    var small = shelves.map(function (s) {
+      return { id: s.id, name: s.name, items: s.items.map(function (i) {
+        return i.description && i.description.length > 200 ? Object.assign({}, i, { description: i.description.slice(0, 200).replace(/[\uD800-\uDBFF]$/, '') + '\u2026' }) : i;
+      }) };
+    });
+    var text = JSON.stringify({ user: session.user, at: Date.now(), shelves: small });
     if (text.length > 80000) return; /* the payload takes 256 KB, and a character can need three bytes */
     local('/shelves', text).catch(function () {});
   }
