@@ -88,8 +88,13 @@
         s.user = path(d, 'me.profile.id') || '';
         return s.user ? s : null;
       });
-    }).then(function (s) { pending = null; session = s; log('session', s ? 'ready' : 'none'); return s; },
-      function (e) { pending = null; session = null; throw e; });
+    }).then(function (s) {
+      pending = null; session = s;
+      if (pagesUser && pagesUser !== (s && s.user)) dropPages();
+      pagesUser = s && s.user;
+       log('session', s ? 'ready' : 'none');
+      return s;
+    }, function (e) { pending = null; session = null; throw e; });
     return pending;
   }
 
@@ -189,11 +194,31 @@
       artists: (t.artists || []).map(function (a) { return a.name; }), duration: Math.round((t.duration_ms || 0) / 1000), explicit: !!t.explicit, playable: t.is_playable !== false };
   }
 
-  var HOME_TTL = 5 * 60 * 1000, homeCache = null;
+  /* Shelves older than HOME_TTL are still shown at once, up to HOME_STALE, while new ones load for the next time. */
+  var HOME_TTL = 5 * 60 * 1000, HOME_STALE = 30 * 60 * 1000, homeCache = null, homeLoad = null;
   var LIBRARY_ID = 'your-playlists';
 
   function loadShelves() {
-    if (homeCache && homeCache.expires > Date.now() && homeCache.user === (session && session.user)) return Promise.resolve(homeCache.shelves);
+    var c = homeCache, late = c ? Date.now() - c.expires : 0;
+    if (!c || c.user !== (session && session.user) || late >= HOME_STALE) return refreshShelves();
+    if (late >= 0) refreshShelves().catch(function (e) { log('refresh:', e.message); });
+    return Promise.resolve(c.shelves);
+  }
+
+  /* Requests that come while the shelves are loading share that load. */
+  function refreshShelves() {
+    if (homeLoad) return homeLoad;
+    var mine = homeLoad = fetchShelves().then(function (shelves) {
+      if (homeLoad === mine) { homeLoad = null; homeCache = { shelves: shelves, user: session && session.user, expires: Date.now() + HOME_TTL }; }
+      return shelves;
+    }, function (e) { if (homeLoad === mine) homeLoad = null; throw e; });
+    return mine;
+  }
+
+  /* Also keeps a load that is still running from bringing the old content back. */
+  function dropCaches() { homeCache = homeLoad = null; dropPages(); }
+
+  function fetchShelves() {
     var zone = 'UTC';
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || zone; } catch (e) {}
     var library = gql(Q_LIBRARY, { offset: 0, limit: 50, sortOrderId: 'Custom Order', filterIds: ['Playlists'] }).then(itemsFromLibrary)
@@ -206,10 +231,7 @@
       var shelves = [];
       if (r[0] && r[0].length) shelves.push({ id: LIBRARY_ID, name: S.libraryTitle || 'Your Playlists', items: r[0] });
       shelves = shelves.concat(r[1] || []);
-      return addCounts(shelves).then(function () {
-        homeCache = { shelves: shelves, user: session && session.user, expires: Date.now() + HOME_TTL };
-        return shelves;
-      });
+      return addCounts(shelves).then(function () { return shelves; });
     });
   }
 
@@ -289,6 +311,26 @@
     });
   }
 
+  /* Track pages are kept for a minute, and the next page is loaded ahead, so scrolling and
+     opening the same list again do not wait for Spotify. */
+  var PAGE_TTL = 60 * 1000, pages = {}, pageCount = 0, pagesUser = null;
+
+  function dropPages() { pages = {}; pageCount = 0; }
+
+  function trackPage(uri, offset, limit, ahead) {
+    var key = [uri, offset, limit].join(' '), hit = pages[key];
+    if (!hit || hit.expires <= Date.now()) {
+      if (pageCount >= 40) dropPages();
+      if (!pages[key]) pageCount++;
+      hit = pages[key] = { expires: Date.now() + PAGE_TTL, load: loadTracks(uri, offset, limit) };
+      hit.load.catch(function () { if (pages[key] === hit) { delete pages[key]; pageCount--; } });
+    }
+    if (!ahead) hit.load.then(function (t) {
+      if (t.items.length && t.total > offset + limit) trackPage(uri, offset + limit, limit, true);
+    }, function () {});
+    return hit.load;
+  }
+
   /* ---- Plain items to the card's format ---- */
 
   var CARD_TYPE = { liked: 'liked_songs_collection', episodes: 'episode_collection' };
@@ -347,7 +389,7 @@
       }
       return Promise.resolve(one);
     }
-    return loadTracks(uri, offset, limit).then(function (t) {
+    return trackPage(uri, offset, limit).then(function (t) {
       var order = trackOrder[uri] = trackOrder[uri] || [];
       t.items.forEach(function (i, n) { order[offset + n] = i.uri; remember(i); });
       var item = findItem(uri) || { uri: uri, name: '', type: kind || 'playlist', artists: [] };
@@ -405,6 +447,8 @@
     if (p.indexOf('/api/music/v2/mc/') !== 0) return null;
     /* Asked once for "apple,spotify". Without it every press in the card opens Sony's account linking. */
     if (/\/mc\/me\/partner\/profile$/.test(p) && method === 'GET') return knownUser().catch(function () { return null; }).then(function (s) {
+      /* The card is about to ask for the shelves. Only with a running player: this must not start one. */
+      if (s && s.token) loadShelves().catch(function () {});
       return { status: 200, body: { apple: { partner: 'apple', linked: false }, spotify: { partner: 'spotify', linked: !!s, explicitSettings: false } } };
     });
     var partner = q.partner || q.partnerName || q.partnerId;
@@ -461,7 +505,7 @@
       return gql(saved ? M_SAVE : M_REMOVE, { uri: uri }, true).then(function (d) {
         if (!path(d, (saved ? 'curateItems' : 'uncurateItems') + '.responses.0.context')) throw new Error('Spotify did not save the change');
       });
-    })).then(function () { if (type !== 'track') homeCache = null; return {}; });
+    })).then(function () { if (type !== 'track') dropCaches(); else dropPages(); return {}; });
   }
 
   g.fetch = function (input, init) {
@@ -587,9 +631,11 @@
   var CLIENT = ['9b18101888dd42948afd0b8792122bec', 'umbrella-tv,user-personalized,client-authorization-universal'];
   var ASK_TOKEN = 22, TOKEN_EVENT = 18, PLAYER_WAIT = 4000;
 
+  var events = null;
   function emitter() {
+    if (events) return events;
     var c = g.base_dll && g.base_dll.c;
-    if (c) for (var k in c) { var x = c[k] && c[k].exports; try { if (x && x.NativeModules && x.DeviceEventEmitter) return x.DeviceEventEmitter; } catch (e) {} }
+    if (c) for (var k in c) { var x = c[k] && c[k].exports; try { if (x && x.NativeModules && x.DeviceEventEmitter) return (events = x.DeviceEventEmitter); } catch (e) {} }
     return null;
   }
 
@@ -669,17 +715,26 @@
 
   function pause(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
 
-  /* Tries `what` every second until it gives a value, for `times` seconds. */
-  function keepTrying(what, times) {
-    return what().catch(function () { return null; }).then(function (r) { return r || times <= 1 ? r : pause(S.second).then(function () { return keepTrying(what, times - 1); }); });
+  /* Tries `what` until it gives a value: `perSecond` times a second, for at least `times` seconds
+     and at least `times` tries, so slow answers do not use up the chances. */
+  function keepTrying(what, times, perSecond) {
+    var end = Date.now() + (times - 1) * S.second, tries = 0;
+    function next() {
+      return what().catch(function (e) { lastTry = e && e.message; return null; }).then(function (r) {
+        if (r || (++tries >= times && Date.now() >= end)) return r;
+        return pause(S.second / (perSecond || 1)).then(next);
+      });
+    }
+    return next();
   }
+  var lastTry = ''; /* why the latest try failed, for the log */
 
   /* Starts the player without a song. It refuses an empty address, and this one plays nothing. */
   function startPlayer() {
     log('starting the player');
     return nativeModules().VshNMMediaModule.PlayMediaUri({ serviceType: SPOTIFY_SERVICE, username: '', token: '', uri: 'spotify:', offset: 0, offsetUri: '', playbackSource: 1, titleId: TITLE }).then(function (r) {
       if (r && r.result) throw new Error('the player did not start: ' + r.result);
-      return keepTrying(player, 10);
+      return keepTrying(player, 10, 5);
     }).then(function (i) {
       if (!i) throw new Error('the player did not start');
       return i;
@@ -689,6 +744,7 @@
   /* `running` is a player that is signed out or cannot get tokens, or null when there is none. */
   function restoreLogin(running) {
     if (Date.now() - gaveUp < RETRY_AFTER) return Promise.resolve(null);
+    var began = Date.now();
     return savedLogin().then(function (l) {
       if (!l) { log(running ? 'no remembered login for the player' : 'player is not running'); return null; }
       return local('/start', '').then(function (r) {
@@ -698,12 +754,12 @@
             return askPlayer(i.srcId, { func: SIGN_IN, args: [l.canonical_username, l.credentials] }, function (m, ours) { return ours || undefined; });
           }, 3);
         }).then(function (ok) { if (!ok) throw new Error('the player did not take the login'); });
-      }).then(function () { return keepTrying(function () { return player().then(function (i) { return i ? askToken(i) : null; }); }, 12); }).then(function (t) {
+      }).then(function () { return keepTrying(function () { return player().then(function (i) { return i ? askToken(i) : null; }); }, 12, 3); }).then(function (t) {
         if (!t) {
           local('/login-failed', '').catch(function () {});
-          throw new Error('no token for the saved login');
+          throw new Error('no token for the saved login (' + lastTry + ')');
         }
-        log('signed in with the remembered login');
+        log('signed in with the remembered login in', Date.now() - began, 'ms');
         return t;
       }).catch(function (e) { gaveUp = Date.now(); log('restore login:', e.message); return null; });
     });
@@ -856,7 +912,7 @@
 
   S.nativeModules = nativeModules;
   S.getSession = getSession;
-  S.forget = function () { session = null; homeCache = null; savedFor = null; gaveUp = 0; };
+  S.forget = function () { session = null; dropCaches(); savedFor = null; gaveUp = 0; };
   S._test = { watchMusicPage: watchMusicPage, answer: answer, uriType: uriType, pickImage: pickImage };
   }
 })(globalThis);

@@ -172,7 +172,8 @@ static int remote_syscall(struct remote *r, uintptr_t gadget, int nr, const uint
     }
     pt(PT_CLEARSTEP, r->tid, 0, 0);
     bak.r_rflags &= ~0x100;
-    if (pt(PT_SETREGS, r->tid, &bak, 0)) return remote_fail(r, "restore registers");
+    /* When the call itself failed, that first reason is the one worth logging. */
+    if (pt(PT_SETREGS, r->tid, &bak, 0)) return rc ? -1 : remote_fail(r, "restore registers");
     return rc;
 }
 

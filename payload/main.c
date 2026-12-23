@@ -125,9 +125,36 @@ static intptr_t find_sig(const uint8_t *b, size_t n, const uint16_t *s, size_t l
     return hit;
 }
 
+static int matches(const uint8_t *b, const uint16_t *s, size_t l) {
+    for (size_t k = 0; k < l; k++)
+        if (s[k] != X && b[k] != s[k]) return 0;
+    return 1;
+}
+
+/* Where things are inside libhermes, as distances from its start. The same for every start of
+ * SceShellUI, so the search runs once and later only the places it found are checked. */
+static struct { uintptr_t ev, pr, ep, slot; } g_found;
+
+static int has_sig(pid_t pid, uintptr_t a, const uint16_t *s, size_t l) {
+    uint8_t b[64];
+    return l <= sizeof(b) && !rd(pid, a, b, l) && matches(b, s, l);
+}
+
+/* 1 when the slot found earlier is right for this process too. */
+static int slot_valid(pid_t pid, uintptr_t base) {
+    uint64_t pair[2] = {base + g_found.pr, base + g_found.ep}, seen[2];
+    return g_found.slot && !rd(pid, base + g_found.slot + 8, seen, 16) && !memcmp(seen, pair, 16) &&
+           has_sig(pid, base + g_found.ev, SIG_EVAL, COUNT(SIG_EVAL)) &&
+           has_sig(pid, base + g_found.pr, SIG_PREP, COUNT(SIG_PREP)) &&
+           has_sig(pid, base + g_found.ep, SIG_EPREP, COUNT(SIG_EPREP));
+}
+
+/* The first search is slow: each protection query walks the memory map of the process from its
+ * start. It still has to run while the process is stopped, because a running one changes that map. */
 static uintptr_t find_slot(pid_t pid, uintptr_t base) {
+    if (slot_valid(pid, base)) return base + g_found.slot;
     uintptr_t end = base, text_end = 0;
-    for (; end - base < 0x800000u; end += 0x1000u) {
+    for (; end - base < 0x800000u; end += 0x4000u) { /* PS5 memory pages are 16 KB */
         int pr = kernel_get_vmem_protection(pid, (intptr_t)end, 1);
         if (pr < 0) break;
         if (!text_end && !(pr & PROT_EXEC)) text_end = end;
@@ -150,6 +177,10 @@ static uintptr_t find_slot(pid_t pid, uintptr_t base) {
         if (hits != 1) slot = 0;
     }
     if (!slot) say("evaluateJavaScript not found (%ld %ld %ld)", (long)ev, (long)pr, (long)ep);
+    else {
+        g_found.ev = (uintptr_t)ev; g_found.pr = (uintptr_t)pr; g_found.ep = (uintptr_t)ep;
+        g_found.slot = slot - base;
+    }
     free(m);
     return slot;
 }
@@ -188,22 +219,20 @@ static char *load_script(size_t *len) {
 }
 
 /* Returns 1 when newly hooked, 0 when only the script was refreshed, -1 on failure,
- * -2 when no memory could be reserved: nothing was changed, so it can be tried again. */
-static int install_attached(struct remote *t, uintptr_t gadget) {
+ * -2 when the library is not ready or no memory could be reserved: nothing was changed, so it can be tried again. */
+static int install_attached(struct remote *t, uintptr_t gadget, const char *js, size_t n) {
     pid_t pid = t->pid;
     uint32_t h = 0;
     if (kernel_dynlib_handle(pid, "libhermes-0.11.sprx", &h)) { say("libhermes not loaded"); return -1; }
     uintptr_t base = (uintptr_t)kernel_dynlib_mapbase_addr(pid, h);
+    int known = g_found.slot != 0;
     uintptr_t slot = base ? find_slot(pid, base) : 0;
     uint64_t cur = 0;
-    if (!slot || rd(pid, slot, &cur, 8) || !cur) return -1;
+    /* Found before but not now: the library was loaded a moment ago and is not filled in yet. */
+    if (!slot || rd(pid, slot, &cur, 8) || !cur) return known ? -2 : -1;
 
-    size_t n = 0;
-    char *js = load_script(&n);
-    if (!js) return -1;
     uintptr_t script = remote_mmap(t, gadget, SCRIPT_CAP);
     int bad = script && wr(pid, script, js, n + 1);
-    free(js);
     if (!script) { say("no memory for the script: %s (%d)", t->why, t->err); return -2; }
     if (bad) { say("cannot place the script"); return -1; }
 
@@ -250,18 +279,24 @@ static int install_once(pid_t pid) {
     int lock = shellui_coord_attach_lock(5000);
     if (lock < 0) { say("another payload is busy with SceShellUI"); return -1; }
     int rc = -1;
+    size_t n = 0;
     uintptr_t gadget = remote_gadget(pid);
     if (!gadget) say("no system call to borrow");
-    for (int i = 0; gadget && i < 30 && find_pid("SceShellUI") == pid; i++) {
+    char *js = gadget ? load_script(&n) : NULL; /* before the menus are stopped */
+    for (int i = 0; js && i < 30 && find_pid("SceShellUI") == pid; i++) {
         struct remote t;
+        int64_t before = remote_ms(), stopped;
         if (!remote_attach(&t, pid)) {
-            rc = install_attached(&t, gadget);
+            stopped = remote_ms();
+            rc = install_attached(&t, gadget, js, n);
             if (remote_detach(&t)) { say("detach failed: %s (%d)", t.why, t.err); rc = -1; }
+            say("stopping took %ld ms, held for %ld ms, %d signals passed on", (long)(stopped - before), (long)(remote_ms() - stopped), t.passed);
             break;
         }
         if (strcmp(t.why, "attach")) { say("cannot stop SceShellUI: %s (%d)", t.why, t.err); break; }
         usleep(150000);
     }
+    free(js);
     shellui_coord_attach_unlock(lock);
     return rc;
 }
@@ -316,6 +351,7 @@ int main(void) {
     for (unsigned tick = 0;; tick++) {
         usleep(200000);
         shellui_coord_tick(pid, toast);
+        /* Once a second. Looking more often after a restart made the menus crash (2 of 2 loads on 13.60). */
         if (tick % 5) continue;
         if (exists(DIR "/stop")) { say("stopped on request"); toast("Spotify card: stopped"); return 0; }
         pid_t now = find_pid("SceShellUI");
