@@ -9,6 +9,7 @@
 #define PORT 8098
 #endif
 
+extern void (*g_toast)(const char *); /* shows a short message on the console, may be NULL */
 extern char g_key[33]; /* 32 hex digits, must be set before server_thread starts */
 
 char *read_file(const char *path, size_t *len); /* caller frees; NULL if missing, empty or too large */

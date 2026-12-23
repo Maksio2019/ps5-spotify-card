@@ -2,6 +2,13 @@
 
 Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists and recommendations, can start songs and podcast episodes, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
 
+Since v0.2.0 you can also:
+
+- **Shuffle a playlist:** the first row of every playlist and of Liked Songs is "Shuffle play". It starts at a random song and turns shuffle on.
+- **Queue a song:** highlight a song or podcast episode, press the Options button and pick "Add to queue". Something has to be playing already, and it does not work while Spotify's DJ plays.
+- **See what comes next:** the list below the player shows the next songs in their real order, queued songs first. Press one to jump straight to it.
+- **Start Spotify's DJ**, if your account has it: open DJ and press "Start DJ".
+
 ![Spotify playlists in the music card, opened from the music icon in the Control Center](images/playlists.jpg)
 
 | Songs in a playlist | Now playing |

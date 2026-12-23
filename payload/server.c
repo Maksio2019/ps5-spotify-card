@@ -21,6 +21,7 @@
 #define MAX_FILE 0x80000u
 
 char g_key[33];
+void (*g_toast)(const char *);
 
 /* ---- files ---- */
 
@@ -174,6 +175,11 @@ static void serve_one(int fd) {
     } else if (!strncmp(req, "POST /seen ", 11)) {
         seen = strtol(body, NULL, 10);
         answer(fd, 200, "text/plain", "", 0);
+    } else if (!strncmp(req, "POST /toast ", 12)) {
+        size_t len = n - (size_t)(body - req);
+        int good = g_toast && len && len <= 200;
+        if (good) g_toast(body);
+        answer(fd, good ? 200 : 400, "text/plain", "", 0);
     } else if (!strncmp(req, "POST /start ", 12)) answer(fd, may_start() ? 200 : 409, "text/plain", "", 0);
     else if (!strncmp(req, "GET /dev ", 9)) answer_file(fd, DEV "/cmd.js", "text/plain");
     else if (!strncmp(req, "POST /log ", 10) || !strncmp(req, "POST /dev ", 10)) {

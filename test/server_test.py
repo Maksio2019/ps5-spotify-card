@@ -5,8 +5,10 @@ d = tempfile.mkdtemp(); data = d + "/data"; os.makedirs(data + "/dev")
 key = "0123456789abcdef" * 2
 open(d + "/t.c", "w").write("""#include <string.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "server.h"
-int main(void){strcpy(g_key,"%s");int s=listen_local();if(s<0)return 3;server_thread((void*)(intptr_t)s);}""" % key)
+static void show(const char *m){FILE *f=fopen(DIR "/toast.txt","w");if(f){fputs(m,f);fclose(f);}}
+int main(void){g_toast=show;strcpy(g_key,"%s");int s=listen_local();if(s<0)return 3;server_thread((void*)(intptr_t)s);}""" % key)
 subprocess.check_call(["clang-18", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", '-DDIR="%s"' % data, "-DPORT=18098", "-I" + here + "/../payload", d + "/t.c", here + "/../payload/server.c", "-lpthread", "-o", d + "/t"])
 open(data + "/session.json", "w").write('{"token":"secret"}')
 p = subprocess.Popen([d + "/t"]); time.sleep(0.5)
@@ -31,6 +33,8 @@ try:
     ok("dev result", ask("POST", "/dev", K, big)[0], 200)
     ok("dev result saved", open(data + "/dev/out.txt").read(), big + "\n")
     ok("log", (ask("POST", "/log", K, "hello")[0], open(data + "/card.txt").read()), (200, "hello\n"))
+    ok("message shown", (ask("POST", "/toast", K, "Added")[0], open(data + "/toast.txt").read()), (200, "Added"))
+    ok("message needs the key, and is short", (ask("POST", "/toast", {}, "x")[0], ask("POST", "/toast", K, "x" * 201)[0], open(data + "/toast.txt").read()), (403, 400, "Added"))
     L = '{"canonical_username":"a","credentials":"b"}'; path = data + "/login.json"
     ok("no login yet", ask("GET", "/login", K)[0], 404)
     ok("login needs the key", (ask("POST", "/login", {}, L)[0], os.path.exists(path)), (403, False))

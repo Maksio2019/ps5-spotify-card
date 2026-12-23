@@ -339,6 +339,7 @@ int main(void) {
     say("start, firmware %08x, console on for %ld s", kernel_get_fw_version(), uptime());
 
     pthread_t t;
+    g_toast = toast;
     pthread_create(&t, NULL, server_thread, (void *)(intptr_t)s);
 
     pid_t pid = find_pid("SceShellUI");
