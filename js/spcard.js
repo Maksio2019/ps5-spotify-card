@@ -449,8 +449,21 @@
     return go();
   }
 
-  function nextDetail(uri, sure) {
-    return nextSongs(sure).then(function (items) {
+  /* Songs queued from this card that have not played yet, oldest first. */
+  var queued = [];
+
+  /* Spotify often plays another edition of the queued song, with an address of its own: "Alejami gwiazd" was
+     queued as 6G7Y... and played as 01bG... The title and the artist stay the same. */
+  function playsNow(song, data) {
+    return song.uri === data.srcUri || (!!song.name && song.name === data.mediaName && String(data.artistName || '').indexOf((song.artists || [])[0] || '') >= 0);
+  }
+
+  /* After a single song only the queue is certain, so its list is made of the songs queued here. */
+  function isSingle(i) { return !i.contextUri || uriType(i.contextUri) === 'track'; }
+
+  function nextDetail(uri, sure, single) {
+    var list = single ? Promise.resolve(queued.slice()) : nextSongs(sure);
+    return list.then(function (items) {
       if (!items.length) return null;
       items.forEach(remember);
       var out = card(findItem(uri) || { uri: uri, name: '', type: uriType(uri) || 'playlist', artists: [] });
@@ -469,18 +482,18 @@
      made the menu's rows slide and scroll.
      `view`: the open player screen. `leaving`: one that is fading out. `own`: its list, {uri, rows}. The list is SHOWN songs long;
      `coming` has some more, so that it keeps its length. */
-  var SHOWN = 15, coming = [], own = null, view = null, leaving = null, waiting = false, draws = 0, loads = 0;
+  var SHOWN = 15, coming = [], own = null, view = null, leaving = null, waiting = false, draws = 0, loads = 0, drawing = false;
 
   function mine(v) { var g = v.props && v.props.global, t = g && g.serviceType; return !!own && (t === undefined || t === SPOTIFY_SERVICE); }
 
   function redraw() { try { if (view) view.forceUpdate(); } catch (e) { log('player screen:', e.message); } }
 
-  function showList(uri, tracks) {
+  function showList(uri, tracks, single) {
     /* A list whose rows are the ones from below, unchanged, is taken for "first row deleted". Sony
        animates that, with the wrong song at the top meanwhile. A new number in every row avoids it. */
     draws++;
     coming = tracks;
-    own = { uri: uri, rows: tracks.slice(0, SHOWN).map(function (x, n) { return Object.assign({}, x, { context: uri + MARK + NEXT + draws + '-' + n + ':' + x.uri }); }) };
+    own = { uri: uri, single: single, rows: tracks.slice(0, SHOWN).map(function (x, n) { return Object.assign({}, x, { context: uri + MARK + NEXT + draws + '-' + n + ':' + x.uri }); }) };
     if (S.trace) log('list set:', own.rows.slice(0, 3).map(function (x) { return x.name; }).join(' | '), own.rows.length);
     waiting = false;
     redraw();
@@ -491,10 +504,11 @@
     return player().then(function (i) {
       var uri = i && (i.contextUri || i.srcUri);
       if (!uri) return null;
-      return nextDetail(uri, sure).then(function (d) {
+      var single = isSingle(i);
+      return nextDetail(uri, sure, single).then(function (d) {
         var toModel = d && findExport('getStrandCardsModel');
         return toModel ? toModel(d, 'playlist', '') : null;
-      }).then(function (m) { return { uri: uri, tracks: m && Array.isArray(m.tracks) && m.tracks.length ? m.tracks : null }; });
+      }).then(function (m) { return { uri: uri, single: single, tracks: m && Array.isArray(m.tracks) && m.tracks.length ? m.tracks : null }; });
     });
   }
 
@@ -528,11 +542,16 @@
       var n = ++loads;
       loadNext(true).then(function (a) {
         if (!view || waiting || n !== loads || !a) return;
-        if (!a.tracks) { if (own && own.uri !== a.uri) { own = null; redraw(); } return; }
+        if (!a.tracks) {
+          /* The last queued song after a single is playing. Its list goes away, so the focus leaves it first. */
+          if (a.single && own) toTop();
+          if (own && (a.single || own.uri !== a.uri)) { own = null; redraw(); }
+          return;
+        }
         var same = !!own && own.uri === a.uri && sameStart(own.rows, a.tracks);
         if (!same && moved) return refreshNext(1200, false);
         if (same && own.rows.length === Math.min(SHOWN, a.tracks.length)) { coming = a.tracks; return; }
-        showList(a.uri, a.tracks);
+        showList(a.uri, a.tracks, a.single);
       }).catch(function (e) { log('next songs:', e.message); });
     }, wait);
   }
@@ -557,7 +576,7 @@
     thisDevice().catch(function () {});
     return loadNext(false).catch(function (e) { log('next songs:', e.message); return null; }).then(function (a) {
       if (n !== loads) return;
-      if (a && a.tracks) return showList(a.uri, a.tracks);
+      if (a && a.tracks) return showList(a.uri, a.tracks, a.single);
       waiting = false; own = null; redraw();
     });
   }
@@ -571,13 +590,17 @@
       shuffleWas = data.shuffleMode;
     }
     if (name !== 'trackChanged') return;
+    var played = 0;
+    queued.some(function (x, n) { if (playsNow(x, data)) played = n + 1; return played; });
+    queued.splice(0, played);
     if (openTimer) return loadSoon(150);
     if (!view) { if (!leaving) own = null; return; }
     if (waiting) return;
     var at = -1;
     if (own) {
-      coming.some(function (x, n) { if (x.uri === data.srcUri) at = n; return at >= 0; });
-      if (at >= 0 && at + 1 < coming.length) showList(own.uri, coming.slice(at + 1));
+      if (own.single) at = played - 1;
+      else coming.some(function (x, n) { if (x.uri === data.srcUri) at = n; return at >= 0; });
+      if (at >= 0 && at + 1 < coming.length) showList(own.uri, coming.slice(at + 1), own.single);
     }
     refreshNext(at < 0 ? 100 : 400, at >= 0);
   }
@@ -605,6 +628,9 @@
     v.__spcard = true;
     st.getTracklistModel = function () { var m = list.apply(this, arguments); return mine(v) ? Object.assign({}, m, { tracklistModel: own.rows }) : m; };
     st.getTargetContext = function () { var c = target.apply(this, arguments); return mine(v) ? Object.assign({}, c, { contextName: S.nextTitle || 'Next up', contextTotal: own.rows.length }) : c; };
+    /* Sony draws no list for a single song. Only answered differently while drawing: going back asks the same. */
+    var has = v.hasTrackContentByServiceType;
+    v.hasTrackContentByServiceType = function () { return has.apply(this, arguments) || (drawing && mine(v) && own.single); };
     /* At its end Sony would load more of the playlist, into the shared list. */
     v.loadNextPage = function () { return mine(v) ? Promise.resolve() : more.apply(this, arguments); };
     /* It keeps its list while it fades out, but the next press already belongs to a new player. */
@@ -629,7 +655,8 @@
         /* Its list only looks at its songs again when this number changes. */
         this.state.refreshTracklist = ((g && g.refreshTracklist) || 0) * 10000 + (mine(this) ? draws : 0);
       } catch (e) { log('player screen:', e.message); }
-      return draw.apply(this, arguments);
+      drawing = true;
+      try { return draw.apply(this, arguments); } finally { drawing = false; }
     };
     proto.componentDidMount = function () {
       var g = this.props && this.props.global, t = g && g.serviceType !== undefined ? g.serviceType : this.state && this.state.serviceType;
@@ -1198,7 +1225,7 @@
       if (!i) throw new Error('player is not running');
       /* While DJ plays, the player accepts the song and then ignores it. */
       if (i.contextUri === DJ) { why = 'The queue is not available while DJ is playing.'; throw new Error('not while DJ plays'); }
-      return askPlayer(i.srcId, { func: ENQUEUE, args: [uri], ns: 'play' }, function (m, ours) { return ours || undefined; }).then(function (r) { refreshTwice(); return r; });
+      return askPlayer(i.srcId, { func: ENQUEUE, args: [uri], ns: 'play' }, function (m, ours) { return ours || undefined; }).then(function (r) { var song = songs[uri] || findItem(uri); if (song) queued.push(song); refreshTwice(); return r; });
     }).then(function () { log('added to the queue'); },
       function (e) { log('queue:', e.message); tell(why); });
   }
