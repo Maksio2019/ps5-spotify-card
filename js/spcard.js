@@ -1049,7 +1049,7 @@
      The player ignores SendMessageAsync. SendMessageSync blocks for good when the core name or
      source is wrong, so both are checked first and the name is never anything else. */
   var CORE = 'CustomMusicCore', TITLE = 'PPSA05688', SPOTIFY_SERVICE = 1;
-  var CLIENT = ['9b18101888dd42948afd0b8792122bec', 'umbrella-tv,user-personalized,client-authorization-universal'];
+  var CLIENT = ['9b18101888dd42948afd0b8792122bec', 'umbrella-tv,user-personalized'];
   var ASK_TOKEN = 22, TOKEN_EVENT = 18, PLAYER_WAIT = 4000;
 
   var events = null;
