@@ -1049,7 +1049,9 @@
      The player ignores SendMessageAsync. SendMessageSync blocks for good when the core name or
      source is wrong, so both are checked first and the name is never anything else. */
   var CORE = 'CustomMusicCore', TITLE = 'PPSA05688', SPOTIFY_SERVICE = 1;
-  var CLIENT = ['9b18101888dd42948afd0b8792122bec', 'umbrella-tv,user-personalized'];
+  var CLIENT = '9b18101888dd42948afd0b8792122bec';
+  /* The first list is what Spotify's app sends. Some logins are refused the third scope (-1400). */
+  var SCOPES = ['umbrella-tv,user-personalized', 'umbrella-tv,user-personalized,client-authorization-universal'];
   var ASK_TOKEN = 22, TOKEN_EVENT = 18, PLAYER_WAIT = 4000;
 
   var events = null;
@@ -1095,16 +1097,23 @@
     });
   }
 
+  var scopes = 0; /* the list that worked last */
   function askToken(i) {
-    function go() {
-      return askPlayer(i.srcId, { func: ASK_TOKEN, args: CLIENT }, function (m) {
+    function go(n) {
+      return askPlayer(i.srcId, { func: ASK_TOKEN, args: [CLIENT, SCOPES[n]] }, function (m) {
         var a = m.eventId === TOKEN_EVENT && m.eventArgs;
-        if (a && a.error) throw new Error('no token for this login: ' + a.error);
+        if (a && a.error) { var e = new Error('no token for this login: ' + a.error); e.refused = true; throw e; }
         return a && a.accessToken ? { token: a.accessToken, expiresIn: a.expiresIn } : undefined;
+      }).then(function (t) {
+        if (n !== scopes) log('token: the', n ? 'longer' : 'shorter', 'scope list works');
+        scopes = n;
+        return t;
       });
     }
-    /* Once more on failure: the other card's request may have replaced our registration. */
-    return go().catch(function () { return go(); });
+    /* Once more on failure. Refused: with the other list. Otherwise with the same one, because the
+       other card's request may have replaced our registration. */
+    var first = scopes;
+    return go(first).catch(function (e) { return go(e.refused ? 1 - first : first); });
   }
 
   /* ---- Staying signed in after a restart ----
