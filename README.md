@@ -9,6 +9,12 @@ Since v0.2.0 you can also:
 - **See what comes next:** the list below the player shows the next songs in their real order, queued songs first. Press one to jump straight to it.
 - **Start Spotify's DJ**, if your account has it: open DJ and press "Start DJ".
 
+New in v0.3.0:
+
+- **Search Spotify:** the first row on the left opens the PS5 keyboard. The results are songs, artists, albums, playlists and podcasts, and the last search stays in the list.
+- **Change what comes next:** press the Options button on a song in "Next up" to move it or remove it from the queue. While moving, up and down carry the song, X places it and Circle cancels.
+- **See the whole queue:** "Next up" shows as many songs as Spotify's server knows, about 80 instead of 15, including songs you queued on your phone or PC.
+
 ![Spotify playlists in the music card, opened from the music icon in the Control Center](images/playlists.jpg)
 
 | Shuffle play in a playlist | Now playing |
@@ -54,8 +60,9 @@ This project does not include or download Spotify. Skip this step if Spotify 01.
 
 1. Download `spotify-card.elf` from [Releases](https://github.com/Maksio2019/ps5-spotify-card/releases).
 2. Send it to your ELF loader (port 9021) after your other payloads. The menus reload once.
-3. Open Spotify on your phone, on the same network, play a song and pick the PS5.
-4. On the PS5, open Control Center > Music > Spotify and wait for your playlists.
+3. Open Control Center > Music on the PS5 once and wait about 10 seconds. It says "Can't load"; that is normal, and it starts Spotify's player.
+4. Open Spotify on your phone, on the same network, play a song and pick the PS5.
+5. On the PS5, open Control Center > Music > Spotify again and wait for your playlists.
 
 Load the ELF again after each reboot. You do not need the phone again: the card signs in by itself.
 
