@@ -17,11 +17,13 @@ New in v0.3.0:
 
 ![Spotify playlists in the music card, opened from the music icon in the Control Center](images/playlists.jpg)
 
-| Shuffle play in a playlist | Now playing |
+| Search | Shuffle play in a playlist |
 | --- | --- |
-| ![A playlist in the music card with Shuffle play as its first row](images/songs.jpg) | ![The player in the music card with the next song below it](images/player.jpg) |
-| **Next up** | **Add to queue** |
-| ![The list of the next songs below the player](images/next-up.jpg) | ![The Options menu of a song with Add to queue](images/queue.jpg) |
+| ![Search results for an artist next to the search row](images/search.jpg) | ![A playlist in the music card with Shuffle play as its first row](images/songs.jpg) |
+| **Now playing** | **Next up** |
+| ![The player in the music card with the next song below it](images/player.jpg) | ![The list of the next songs below the player](images/next-up.jpg) |
+| **Options menu in "Next up"** | **Moving a song** |
+| ![The Options menu of a next song with Move, Remove from queue and Add to queue](images/move-menu.jpg) | ![A song being moved up or down in the list of next songs](images/moving.jpg) |
 
 You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen on Spotify"), use [Spotless](https://github.com/Maksio2019/spotless). From v0.1.1 on you do not need np-fake-signin either.
 
