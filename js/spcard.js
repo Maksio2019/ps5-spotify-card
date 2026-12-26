@@ -37,6 +37,7 @@
 
   var Q_SAVED = ['savedStatus', 'b5ebeaaa6d4562f43d6a7141310b4a5b79af37899d7945670222c6e8a0d4ed28'];
   var M_SAVE = ['curateItem', '843f3c2e6cbd6081ee9e99c084b8153a8f7b8a599c73bd281ba22912851bc24f'];
+  var Q_CURATED = ['isCurated', 'd4bed28970202d46608241d81180101900e7c2b6801af189f0d30f91311c0261'];
   var M_REMOVE = ['uncurateItem', 'b38b9c6780fd6aaac2cb81f5247be4410def61aac8a1042402111127211e3ed0'];
 
   var realFetch = g.fetch;
@@ -121,6 +122,7 @@
     else url += '?operationName=' + q[0] + '&variables=' + encodeURIComponent(JSON.stringify(variables)) + '&extensions=' + encodeURIComponent(JSON.stringify(ext));
     return spotify(url, token, init).then(function (j) {
       if (!j || !j.data) throw new Error(q[0] + ': ' + (path(j, 'errors.0.message') || 'no data'));
+      if (q === Q_LIBRARY && path(j, 'errors.0.message')) log('library:', j.errors[0].message);
       return j.data;
     });
   }
@@ -185,12 +187,19 @@
     }).filter(function (s) { return s.name && s.items.length; });
   }
 
+  /* null: Spotify answered with an error object instead of the library. The log gets types and counts, no names. */
   function itemsFromLibrary(d) {
-    return (path(d, 'me.libraryV3.items') || []).map(function (x) {
-      var e = path(x, 'itemV2.data');
-      return fromEntity(e, e && e.typedEntity);
+    var page = path(d, 'me.libraryV3'), all = page && page.items, odd = {};
+    if (!all) { log('library:', (page && page.__typename) || 'no answer', (page && page.message) || ''); return null; }
+    var items = all.map(function (x) {
+      var e = path(x, 'itemV2.data'), i = fromEntity(e, e && e.typedEntity);
+      if (!i) odd[[path(x, 'itemV2.__typename'), e && e.__typename, path(e, 'typedEntity.__typename')].join('/')] = true;
+      return i;
     }).filter(Boolean);
+    log('library:', all.length, 'items,', items.length, 'usable,', items.filter(isPlaylist).length, 'playlists', Object.keys(odd).slice(0, 5).join(' '));
+    return items;
   }
+  function isPlaylist(i) { return i.type === 'playlist'; }
 
   function fromWebPlaylist(p) {
     return p && p.uri ? { uri: p.uri, name: p.name, type: 'playlist', image: pickImage(p.images), total: path(p, 'tracks.total'), artists: [path(p, 'owner.display_name')].filter(Boolean), playable: true } : null;
@@ -209,8 +218,12 @@
   function loadShelves() {
     var c = homeCache, late = c ? Date.now() - c.expires : 0;
     if (c && c.saved) return Promise.resolve(c.shelves);
-    if (!c && !savedTried) { savedTried = true; return savedOrNew(); }
-    if (!c || c.user !== (session && session.user) || late >= HOME_STALE) return refreshShelves();
+    if (!c || c.user !== (session && session.user) || late >= HOME_STALE) {
+      if (savedTried) return refreshShelves();
+      savedTried = true;
+      homeCache = null;
+      return savedOrNew();
+    }
     if (late >= 0) refreshShelves().catch(function (e) { log('refresh:', e.message); });
     return Promise.resolve(c.shelves);
   }
@@ -263,8 +276,16 @@
     var zone = 'UTC';
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || zone; } catch (e) {}
     var library = gql(Q_LIBRARY, { offset: 0, limit: 50, sortOrderId: 'Custom Order', filterIds: ['Playlists'] }).then(itemsFromLibrary)
-      .catch(function (e) { log('library:', e.message); return web('/me/playlists?limit=50').then(function (j) { return (j.items || []).map(fromWebPlaylist).filter(Boolean); }); })
-      .catch(function (e) { log('playlists:', e.message); return null; });
+      .catch(function (e) { log('library:', e.message); return null; })
+      .then(function (items) {
+        if (items && items.some(isPlaylist)) return items;
+        /* No playlists there: ask the other way, and keep what the library did have, such as Liked Songs. */
+        return web('/me/playlists?limit=50').then(function (j) {
+          var more = (j.items || []).map(fromWebPlaylist).filter(Boolean);
+          log('playlists:', more.length, 'from the second request');
+          return (items || []).concat(more);
+        }).catch(function (e) { log('playlists:', e.message); return items; });
+      });
     var home = gql(Q_HOME, { offset: 0, limit: 8, sectionItemLimit: 20, timeZone: zone, endUserIntegration: 'INTEGRATION_TV_APP', facet: '' }).then(shelvesFromHome)
       .catch(function (e) { log('home:', e.message); return null; });
     return Promise.all([library, home]).then(function (r) {
@@ -430,16 +451,16 @@
     songs[i.uri] = i;
   }
 
-  /* Playlists and the liked songs start with a row that plays them shuffled. The card starts a song
+  /* Playlists, albums and the liked songs start with a row that plays them shuffled. The card starts a song
      by its row number, which that extra row shifts, so every row of such a list carries its real
      position in its context address. wrapPlay takes the mark off again. */
   var MARK = '#spcard=', listTotals = {}, playHook = false;
 
   /* An artist's list has the ten popular songs only, but playing it goes on with all the albums. */
-  function hasShuffleRow(uri, total) { var type = uriType(uri); return playHook && total > 1 && (type === 'playlist' || type === 'liked' || type === 'artist'); }
+  function hasShuffleRow(uri, total) { var type = uriType(uri); return playHook && total > 1 && (type === 'playlist' || type === 'liked' || type === 'artist' || type === 'album'); }
 
   function shuffleRow(item, uri) {
-    var row = card({ uri: uri, name: S.shuffleTitle || 'Shuffle play', type: 'track', image: item.image, artists: [S.shuffleText || 'Start with a random song'] }, uri + MARK + 'shuffle');
+    var row = card({ uri: uri, name: uriType(uri) === 'album' ? S.shuffleAlbumTitle || 'Shuffle album' : S.shuffleTitle || 'Shuffle play', type: 'track', image: item.image, artists: [S.shuffleText || 'Start with a random song'] }, uri + MARK + 'shuffle');
     row.id = 'spcard-shuffle';
     return row;
   }
@@ -449,7 +470,44 @@
      comes next, queued songs and shuffled order included: up to 20 songs. */
   var NEXT = 'next:', refreshTimer = null;
 
+  function knownSong(uri) { var x = songs[uri]; return x && x.name && (x.image || x.asked) ? x : null; }
+
+  /* The addresses of the next songs in the player's own state, up to the hidden mark where the list starts over. */
+  function nextUris(p) {
+    var out = [];
+    (p.next_tracks || []).some(function (t) {
+      if (t.uri === 'spotify:delimiter' && path(t, 'metadata.hidden') === 'true') return true;
+      if (path(t, 'metadata.hidden') !== 'true' && /^spotify:(track|episode):/.test(t.uri)) out.push(t.uri);
+      return false;
+    });
+    return out;
+  }
+
+  /* After a change of shuffle the Web API still gives the old order for a while. Until `fresh` the next songs come
+     from the player's state alone. `ready`: a state that was just read and has the new order. */
+  var fresh = 0, ready = null;
+  function stateSongs() {
+    var tries = 0;
+    function go() {
+      var p = ready;
+      ready = null;
+      return Promise.all([player(), p || playerState()]).then(function (r) {
+        var song = r[0] && r[0].srcUri, uris = nextUris(r[1]);
+        if (song && r[1].track.uri !== song && ++tries < 6) return pause(0.3 * S.second).then(go);
+        var missing = uris.filter(function (x, n) { return !knownSong(x) && uris.indexOf(x) === n; });
+        return (missing.length ? askOnce(missing.slice(0, SONGS_AT_ONCE)): Promise.resolve()).then(function () {
+          var items = uris.map(function (x) { return songs[x] || findItem(x); }).filter(Boolean);
+          items.ended = !uris.length && !!(r[1].next_tracks || []).length;
+          items.partial = missing.length > SONGS_AT_ONCE;
+          return items;
+        });
+      });
+    }
+    return go();
+  }
+
   function nextSongs(sure) {
+    if (Date.now() < fresh) return stateSongs().catch(function (e) { log('songs from the player:', e.message); fresh = 0; return nextSongs(sure); });
     var tries = 0;
     function go() {
       return Promise.all([player(), web('/me/player/queue'), playerState().catch(function () { return null; })]).then(function (r) {
@@ -483,7 +541,6 @@
   /* The Web API stops after 20 songs, the player's own list goes on, to about 80. It has addresses only, so the
      songs are looked up. Unless `sure`, that is not waited for. `partial`: there is more, or it is not known. */
   function withLater(items, next, end, sure) {
-    function known(uri) { var x = songs[uri]; return x && x.name && (x.image || x.asked) ? x : null; }
     function part() { items.partial = true; return items; }
     if (!items.length) return items;
     if (!next) return part();
@@ -493,7 +550,7 @@
     if (uris.length <= items.length && items.length < WEB_LIMIT) return items;
     if (uris.length <= items.length || fits * 2 < items.length) { log('later songs: the server has', uris.length, 'of which', fits, 'fit'); return part(); }
     uris = uris.slice(items.length);
-    var missing = uris.filter(function (x, n) { return !known(x) && uris.indexOf(x) === n; }), asks = [];
+    var missing = uris.filter(function (x, n) { return !knownSong(x) && uris.indexOf(x) === n; }), asks = [];
     if (missing.length && !sure) return part();
     for (var n = 0; n < missing.length; n += SONGS_AT_ONCE) asks.push(askOnce(missing.slice(n, n + SONGS_AT_ONCE)));
     return Promise.all(asks).then(function () {
@@ -523,6 +580,7 @@
     return authed(function (t) { return spotify(STATE, t); }).then(function (r) {
       var p = path(r, 'player_state');
       if (!p || !p.track) throw new Error('no player state');
+      noteState(p);
       return p;
     });
   }
@@ -604,7 +662,7 @@
   function redraw() { try { if (view) view.forceUpdate(); } catch (e) { log('player screen:', e.message); } }
 
   function showList(uri, tracks, single) {
-    if (own && view && !waiting && own.uri === uri && own.single === single && own.given.length) return swapRows(tracks);
+    if (own && view && (!waiting || blank) && own.uri === uri && own.single === single && own.given.length) return swapRows(tracks);
     setList(uri, tracks, single);
     redraw();
   }
@@ -617,6 +675,7 @@
     own.rows = fresh.map(function (x) { for (var n = 0; n < rest.length; n++) if (rest[n].uri === x.uri) return rest.splice(n, 1)[0]; return x; });
     own.given = own.given.slice(0, fresh.length).concat(fresh.slice(had));
     coming = tracks;
+    if (blank) { waiting = blank = false; before = []; }
     drawParts(before, true);
     if (fresh.length !== had) { grown++; redraw(); }
   }
@@ -647,7 +706,7 @@
     atEnd = false;
     own.given = own.rows; /* What Sony's list was given. Its rows can show another order, see placeRows. */
     if (S.trace) log('list set:', own.rows.slice(0, 3).map(function (x) { return x.name; }).join(' | '), own.rows.length);
-    waiting = false;
+    waiting = blank = false;
   }
 
   /* Resolves to {uri, tracks}; tracks is null if Spotify has nothing to show. */
@@ -655,6 +714,7 @@
     return player().then(function (i) {
       var uri = i && (i.contextUri || i.srcUri);
       if (!uri) return null;
+      playing = i.srcUri;
       var single = isSingle(i);
       var ended = false, partial = false;
       return nextDetail(uri, sure, single).then(function (d) {
@@ -694,10 +754,10 @@
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(function () {
       refreshTimer = null;
-      if (!view || waiting || moving) return;
+      if (!view || waiting || moving || keeping) return;
       var n = ++loads;
       loadNext(true).then(function (a) {
-        if (!view || waiting || moving || n !== loads || !a) return;
+        if (!view || waiting || moving || keeping || n !== loads || !a) return;
         if (!a.tracks) {
           /* The last queued song after a single is playing. Its list goes away, so the focus leaves it first. */
           if ((a.single || a.ended) && own) toTop();
@@ -724,7 +784,7 @@
     watchTimer = setTimeout(function () {
       if (view !== v) return;
       playerState().then(function (p) {
-        if (view !== v || waiting || moving || refreshTimer || p.queue_revision + ':' + (p.next_tracks || []).length === revision) return;
+        if (view !== v || waiting || moving || keeping || refreshTimer || p.queue_revision + ':' + (p.next_tracks || []).length === revision) return;
         revision = p.queue_revision + ':' + (p.next_tracks || []).length;
         refreshNext(0);
       }).catch(function () {}).then(function () { if (view === v) watchQueue(v); });
@@ -734,14 +794,18 @@
   /* The server needs a moment to learn about a change made here, so it is asked twice. */
   function refreshTwice() { refreshNext(100); setTimeout(function () { refreshNext(0); }, 1500); }
 
-  /* Nothing is drawn below the player until its list is there, instead of the playlist's rows. */
-  function hidden(list) { return waiting && list.props.testID === 'player-tracklist'; }
+  /* Nothing is drawn below the player until its list is there, instead of the playlist's rows.
+     `blank`: the list stays, and only its rows are invisible meanwhile. The new songs are then drawn into them at once;
+     a list that is made anew takes Sony's menu about a second to draw and to fade in. */
+  var blank = false;
+  function hidden(list) { return waiting && !blank && list.props.testID === 'player-tracklist'; }
 
   /* Asks for the list of a player that is opening. After a press in a playlist this has to wait for
      the song to change. Without an answer the player shows Sony's list. */
   var openTimer = null;
   function loadSoon(wait) {
     waiting = true;
+    blank = false;
     clearTimeout(openTimer);
     openTimer = setTimeout(function () { openTimer = null; loadNow(); }, wait);
   }
@@ -753,20 +817,73 @@
     return loadNext(false).catch(function (e) { log('next songs:', e.message); return null; }).then(function (a) {
       if (n !== loads) return;
       if (a && a.tracks) { showList(a.uri, a.tracks, a.single); if (a.partial) refreshNext(0); return; }
-      waiting = false; own = null; atEnd = !!a && a.ended; redraw();
+      waiting = blank = false; own = null; atEnd = !!a && a.ended; redraw();
+    });
+  }
+
+  /* Shuffle was changed in the player's menu. The old list goes away at once, and the new one is drawn as soon as
+     the player has told Spotify. When both orders are the same there is nothing to see, so that only takes time. */
+  function newOrder(shuffle, on) {
+    note('PRESS shuffle', shuffle, 'smart', on);
+    if (!view || moving || !(own || atEnd)) return;
+    var n = ++loads, old = order, began = Date.now(), again = false;
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+    waiting = true;
+    partTries = 0;
+    fresh = began + 8 * S.second;
+    if (own && own.given.length) { blank = true; drawParts([]); } else { draws++; redraw(); }
+    function look() {
+      return playerState().then(function (p) {
+        var now = nextUris(p), start = now.slice(0, 5).join(), past = Date.now() - began;
+        var right = !!path(p, 'options.shuffling_context') === shuffle && (path(p, 'options.modes.context_enhancement') === SMART) === on;
+        /* Two choices soon after each other: the player's answer to the first one can undo the second. */
+        if (!right && past > 1.2 * S.second && !again) {
+          again = true;
+          log('new order: asking for it again');
+          command({ endpoint: 'set_options', shuffling_context: shuffle, modes: { context_enhancement: on ? SMART : 'NONE' } }).catch(function (e) { log('new order:', e.message); });
+        }
+        return right && ((start ? old.indexOf(start) < 0 : !!old) || past > 1.5 * S.second) ? p : null;
+      }).catch(function () { return null; }).then(function (p) {
+        if (n !== loads || p || Date.now() - began > 5 * S.second) return p;
+        return pause(0.1 * S.second).then(function () { return n === loads ? look() : null; });
+      });
+    }
+    look().then(function (p) {
+      if (n !== loads) return;
+      if (!p) { fresh = 0; log('new order: not seen'); return loadNow(); }
+      ready = p;
+      var seen = Date.now() - began;
+      return loadNext(true).catch(function (e) { log('new order:', e.message); return null; }).then(function (a) {
+        if (n !== loads) return;
+        if (!a || (!a.tracks && !a.ended)) { fresh = 0; return loadNow(); }
+        log('new order after', Date.now() - began, 'ms, the player had it after', seen);
+        if (a.tracks) { showList(a.uri, a.tracks, a.single); if (a.partial) refreshNext(0); return; }
+        waiting = blank = false; own = null; atEnd = true; redraw();
+      });
     });
   }
 
   /* The list moves up at once when the song changes; the server's answer then only fills its end. */
-  var shuffleWas = null;
+  var shuffleWas = null, songStarts = 0;
   function onPlayerEvent(name, data) {
     if (!data || data.serviceType !== SPOTIFY_SERVICE) return;
     if (name === 'shuffle') {
-      if (shuffleWas !== null && shuffleWas !== data.shuffleMode) refreshTwice();
+      if (shuffleWas !== null && shuffleWas !== data.shuffleMode) {
+        fresh = Date.now() + 8 * S.second;
+        refreshTwice();
+        setTimeout(function () { refreshNext(0); }, 0.5 * S.second);
+      }
       shuffleWas = data.shuffleMode;
     }
     partTries = 0;
     if (name !== 'trackChanged') return;
+    playing = data.srcUri;
+    songStarts++;
+    startedAt = Date.now();
+    moved(playing);
+    note('PLAYS', data.mediaName || playing);
+    showSmart();
     if (moving) endMoving(false); /* The rows are about to move up. */
     var played = 0;
     queued.some(function (x, n) { if (playsNow(x, data)) played = n + 1; return played; });
@@ -826,7 +943,7 @@
     };
   }
 
-  function stop() { moving = null; loads++; waiting = false; clearTimeout(openTimer); openTimer = null; clearTimeout(refreshTimer); refreshTimer = null; clearTimeout(watchTimer); }
+  function stop() { moving = null; loads++; waiting = blank = false; clearTimeout(openTimer); openTimer = null; clearTimeout(refreshTimer); refreshTimer = null; clearTimeout(watchTimer); }
 
   /* The player screen. */
   function hookPlayer(proto) {
@@ -925,17 +1042,532 @@
     });
   }
 
-  function command(what) {
+  function command(what, own) {
+    if (!own) keeping = null;
+    note('SENT', what.endpoint, what.signal_id || path(what, 'track.uri') || '', what.next_tracks ? 'next ' + what.next_tracks.length + ': ' + what.next_tracks.slice(0, 6).map(titleOf).join(' / ') : '');
     var body = JSON.stringify({ command: what });
     function go() {
       return thisDevice().then(function (d) {
         return authed(function (t) { return spotify(JUMP + d + '/to/' + d, t, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }); });
       });
     }
-    return go().catch(function () { device = null; return go(); });
+    return go().then(function (r) { if (what.endpoint === 'set_queue') queueAt = Date.now(); return r; }).catch(function (e) {
+      device = null;
+      if (what.endpoint === 'signal' && !e.status) throw e; /* It may have arrived. Sent twice it would hide the next song too. */
+      return go();
+    });
+  }
+
+  /* ---- Smart shuffle ----
+     Spotify's third shuffle setting mixes in songs that are not in the playlist. The PS5's player knows it, Sony's
+     card does not. Spotify remembers it for each playlist, so "Shuffle play" and other devices follow by themselves.
+     `on`: it plays that way. `can`: Spotify allows it for this list. `until`: what was chosen here counts until then,
+     because the server needs a moment. `picks`: the songs Spotify mixed in. `playing`: the song that plays now. */
+  var SMART = 'RECOMMENDATION', GREEN = '#1ed760', smart = { on: false, can: false, until: 0 }, picks = {}, playing = '', popup = null, order = '';
+
+  function noteState(p) {
+    lastState = p;
+    seeSongs(p);
+    var mode = path(p, 'options.modes.context_enhancement'), on = mode === SMART && path(p, 'options.shuffling_context') === true;
+    var no = path(p, 'restrictions.disallow_setting_modes.context_enhancement.values.' + SMART + '.reasons') || [];
+    var can = on || (!!path(p, 'options.modes') && !no.length), late = Date.now() < smart.until && on !== smart.on, was = smart.on + ' ' + smart.can;
+    picks = {};
+    [p.track].concat(p.next_tracks || []).forEach(function (t) { if (path(t, 'metadata.provider') === 'enhanced_recommendation') picks[t.uri] = true; });
+    order = nextUris(p).join();
+    ownList = uriType(p.context_uri) === 'playlist' && !!session && !!session.user && path(p, 'context_metadata.context_owner') === session.user ? p.context_uri : '';
+    if (!late) { smart.on = on; smart.can = can; }
+    if (was !== smart.on + ' ' + smart.can) log('smart shuffle:', smart.on ? 'on' : smart.can ? 'off' : 'not for this list', uriType(p.context_uri) || '', no.join());
+    checkPlus();
+    showSmart(was !== smart.on + ' ' + smart.can);
+  }
+
+  function smartNow() { return smart.on; }
+  /* A song that was just added to the playlist loses its mark at once, Spotify's answer takes a moment. */
+  function isPick(uri) { var x = plus[ownList + uri]; return !!picks[uri] && !(x && x.added); }
+  function playsPick() { return isPick(playing); }
+  function pickNow(p) { var row = rowNow(p); return !!row && isPick(row.uri); }
+  /* Draws what has changed: the icon in the player, the marks in the list, and the open Options menu. */
+  function showSmart(menu) {
+    if (plusFocus && (plusFocus === 'minus' ? plusNow() !== 'add' : !plusNow())) { plusFocus = ''; toTop(); } /* The button goes away, so the focus leaves it first. */
+    parts.slice().forEach(function (p) { try { if (p.props.live ? p.shown !== p.props.live() : p.props.height && p.pick !== pickNow(p)) p.forceUpdate(); } catch (e) { log('smart shuffle:', e.message); } });
+    try { if (menu && popup) popup.forceUpdate(); } catch (e) { log('smart shuffle:', e.message); }
+  }
+
+  function setSmart(on, shuffle) {
+    note('PRESS smart shuffle', on ? 'on' : 'off', shuffle);
+    var was = smart.on;
+    smart.on = on;
+    smart.until = Date.now() + 4 * S.second;
+    showSmart(true);
+    newOrder(shuffle, on);
+    return command({ endpoint: 'set_options', shuffling_context: shuffle, modes: { context_enhancement: on ? SMART : 'NONE' } }).then(function () {
+      log('smart shuffle turned', on ? 'on' : 'off');
+      refreshNext(1.5 * S.second);
+      /* The player should have turned shuffle on along with it. */
+      if (on) setTimeout(function () { if (smart.on) shuffleOn(nativeModules().VshNMMediaModule); }, 2.5 * S.second);
+    }, function (e) {
+      log('smart shuffle:', e.message);
+      smart.on = was; smart.until = 0;
+      showSmart(true);
+      if (waiting && view) { fresh = 0; loadNow(); }
+      tell('Could not change smart shuffle.');
+    });
+  }
+
+  function element(type, props, inside) { return ReactLib.createElement(type, Object.assign({}, props, { children: inside })); }
+  /* Finds an element by its testID and puts another one in its place. Everything around it is copied, not changed. */
+  function change(x, id, make) {
+    if (Array.isArray(x)) {
+      var done = false, list = x.map(function (c) { var n = done ? c : change(c, id, make); if (n !== c) done = true; return n; });
+      return done ? list : x;
+    }
+    if (!x || typeof x !== 'object' || !x.props) return x;
+    if (id.test(x.props.testID || '')) return make(x);
+    var inside = change(x.props.children, id, make);
+    return inside === x.props.children ? x : withProps(x, { children: inside });
+  }
+  function withProps(x, more) { return Object.assign({}, x, { props: Object.assign({}, x.props, more) }); }
+
+  /* The PS5 has no such icon. A star with four points is what is left of a dark square when each corner is
+     covered by a circle that sits a little outside of it. */
+  function star(size, left, top) {
+    var round = 0.57 * size, near = -0.1 * size, far = 1.1 * size;
+    var corners = [[near, near], [far, near], [near, far], [far, far]].map(function (c, n) {
+      return ReactLib.createElement(NativeLib.View, { key: 'c' + n, style: { position: 'absolute', left: c[0] - round, top: c[1] - round, width: 2 * round, height: 2 * round, borderRadius: round, backgroundColor: GREEN } });
+    });
+    return element(NativeLib.View, { key: 'star' + size, style: { position: 'absolute', left: left, top: top, width: size, height: size, overflow: 'hidden', backgroundColor: '#121212' } }, corners);
+  }
+  /* Text with the mark in front, as in Spotify's own apps. `top`: for text that can have several lines, how far
+     down the mark has to be to sit in the middle of the first one. */
+  function withMark(text, top) {
+    var mark = element(NativeLib.View, { key: 'mark', testID: 'spcard-smart-mark', style: { width: 24, height: 24, borderRadius: 4, marginRight: 8, marginTop: top || 0, overflow: 'hidden', backgroundColor: GREEN } }, [star(14, 2, 8), star(9, 13, 2)]);
+    return element(NativeLib.View, { style: { flexDirection: 'row', alignItems: top ? 'flex-start' : 'center', maxWidth: '100%' } }, [mark, withProps(text, { style: [].concat(text.props.style, { flexShrink: 1 }) })]);
+  }
+
+  /* ---- "Add to this playlist", for a song that Spotify mixed into a playlist of the user ----
+     `ownList`: the playlist that plays, if it is the user's own. `plus`: the songs the button was looked up or pressed
+     for, so that an added one can still be removed when it plays again. The request is the one for the heart, limited to that playlist, as in Spotify's TV app. */
+  var ownList = '', plus = {}, plusFocus = '';
+  function plusNow() {
+    var a = ownList && playing && plus[ownList + playing];
+    if (a) return a.added ? 'added' : 'add';
+    return ownList && picks[playing] ? 'add' : '';
+  }
+  /* The song can be in the playlist already, or not any more, changed on another device. Asked each time it starts. */
+  function checkPlus() {
+    if (!plusNow()) return;
+    var a = plusSong(), presses = a.presses;
+    if (a.asked === songStarts || a.busy) return;
+    a.asked = songStarts;
+    gql(Q_CURATED, { uris: [a.uri], contextUri: a.list }).then(function (d) {
+      if (a.presses !== presses) return;
+      a.added = !!path(d, 'lookupEntities.0.isCurated');
+      showSmart();
+    }).catch(function (e) { log('in the playlist:', e.message); });
+  }
+  function plusSong() { return plus[ownList + playing] || (plus[ownList + playing] = { uri: playing, list: ownList, added: false, presses: 0 }); }
+  /* After a change of the playlist that plays, Spotify often mixes the next songs anew. So they are put back as they
+     were before. The played songs stay as Spotify has them: those it does not expect there turn up among the next ones.
+     `keeping`: the plan. `p`: the player's state before. `now`: the song that plays. `last`: the one before it.
+     `next`: the songs that have to follow. `sure`: Spotify leaves the order alone, as when a song is added. `since`: when
+     the change was made; about 0.5 s later Spotify has mixed the songs. A change of the queue made meanwhile ends this. */
+  var keeping = null;
+  function planFrom(p, last) { return { p: p, now: p.track.uri, last: last, next: p.next_tracks || [], sent: 0, sure: false, since: 0 }; }
+  function followPlan(uri) {
+    var k = keeping;
+    if (!k || uri === k.now) return;
+    if (k.next.length && k.next[0].uri === uri) k.next = k.next.slice(1);
+    else if (uri === k.last) { keeping = null; return; } /* Gone back on another device. */
+    /* Any other song: Spotify had mixed the queue already. All of ours still follow. */
+    k.last = k.now;
+    k.now = uri;
+  }
+
+  /* One at a time: a queue sent while the player is changing songs takes it back to the old song, and several of them
+     made it hang. So changes and repairs wait here for each other. */
+  var line = Promise.resolve(), inside = 0, songAt = 0, queueAt = 0, CALM = 0.7;
+  function inLine(f) {
+    var r = line.then(f), out = function () { inside--; };
+    inside++;
+    line = r.then(out, out);
+    return r;
+  }
+  /* The state once Spotify and the PS5 agree on the song. `was`: and another one has started since. */
+  function settled(tries, was) {
+    return playerState().then(function (p) {
+      if (p.track.uri === playing && songStarts !== was) return p;
+      if (tries > 1) return pause(0.1 * S.second).then(function () { return settled(tries - 1, was); });
+      throw new Error('the player is not ready');
+    });
+  }
+  /* How long to wait until the song has played long enough for a new queue. Also some time after the last queue: one sent
+     60 ms after another was not used yet when the skip came, and the wrong song played. */
+  function calmIn() { return Math.max(0, CALM * S.second - (Date.now() - songAt), 0.4 * S.second - (Date.now() - queueAt)); }
+
+  function keepQueue(k) {
+    var run = k.run = {}, waits = 20;
+    k.sent = 0;
+    k.since = Date.now();
+    function live() { return keeping === k && k.run === run; }
+    function look(tries) {
+      return pause(0.4 * S.second).then(function () { return live() && inLine(function () {
+        if (calmIn()) { if (waits-- > 0) tries++; return; }
+        return playerState().then(function (p) {
+          if (!live()) return;
+          if (!sameList(k.p, p)) { tries = 0; return; }
+          if (p.track.uri !== playing || playing !== k.now) { if (waits-- > 0) tries++; return; }
+          /* Spotify keeps 80 songs. */
+          var want = nextUris({ next_tracks: k.next }).slice(0, 80), now = nextUris(p), ends = k.next.some(function (t) { return t.uri === 'spotify:delimiter'; });
+          if (want.every(function (x, n) { return now[n] === x; }) && (!ends || now.length === want.length)) { if (Date.now() - k.since > 1.2 * S.second) k.sure = true; return; }
+          k.sure = false;
+          log('added song: the queue changed,', now.length, 'songs instead of', want.length);
+          if (k.sent++ > 3) { tries = 0; return; }
+          return command({ endpoint: 'set_queue', next_tracks: k.next.slice(0, 80), prev_tracks: p.prev_tracks || [], queue_revision: p.queue_revision }, true).then(function () { log('the queue is put back'); });
+        });
+      }); }).catch(function (e) { log('queue after adding:', e.message); }).then(function () {
+        if (!live()) return;
+        if (tries > 1) return look(tries - 1);
+        keeping = null;
+        fresh = Date.now() + 8 * S.second;
+        if (view && !waiting && !moving) refreshNext(0);
+      });
+    }
+    return look(8);
+  }
+
+  /* ---- Going back after "+" ----
+     When the playlist changes, Spotify looks up the list anew. The mixed-in song that plays is then in no list, and it
+     is missing from the played songs once the next one starts. Songs of our own among the played ones are not taken
+     reliably. So from "+" on the played songs are kept here, and going back puts the right one first among the next
+     songs and skips to it. Ends when something else is played or shuffle is changed.
+     `back`: the played songs. `now`: the one that plays. `seen`: Spotify's entry for each song.
+     `hidden`: not to be gone back to. */
+  var trail = null, lastState = null, startedAt = 0, playCalls = 0;
+  function sameList(p, q) {
+    var set = function (x) { return JSON.stringify([x.context_uri, x.session_id, !!path(x, 'options.shuffling_context'), path(x, 'options.modes.context_enhancement')]); };
+    return set(p) === set(q);
+  }
+  function startTrail(p) {
+    if (trail && sameList(trail.p, p)) return;
+    trail = { p: p, now: p.track.uri, back: (p.prev_tracks || []).map(function (t) { return t.uri; }), seen: {}, hidden: '' };
+    seeSongs(p);
+    if (playing && playing !== trail.now) follow(playing); /* Skipped meanwhile. */
+  }
+  function seeSongs(p) {
+    if (trail) [p.track].concat(p.next_tracks || [], p.prev_tracks || []).forEach(function (t) { if (t && t.uri && !trail.seen[t.uri]) trail.seen[t.uri] = t; });
+  }
+  function follow(uri) {
+    if (uri === trail.now) return;
+    if (trail.now !== trail.hidden) trail.back.push(trail.now);
+    trail.now = uri;
+    trail.back = trail.back.slice(-50);
+  }
+  /* ---- L1 and R1 ----
+     Sony's own commands are the quickest, so they are used whenever Spotify's list is right. Otherwise the right song is
+     put first and skipped to, which takes about a second. What is pressed meanwhile is added up and done in one jump.
+     `todo`: songs still to go, negative is back. `expect`: what is true once `uri` plays. `via`: songs passed on the way.
+     `direct`: `songStarts` when R1 was last handed to Sony. */
+  var todo = 0, working = false, expect = null, direct = -1;
+  function moved(uri) {
+    var e = expect;
+    songAt = Date.now();
+    if (e && uri !== e.uri && e.via.indexOf(uri) >= 0) return;
+    expect = null;
+    if (e && uri === e.uri) {
+      if (trail && e.back) { trail.back = e.back.slice(-50); trail.now = uri; }
+      if (keeping) { keeping.last = ''; keeping.now = uri; keeping.next = e.next; }
+      return;
+    }
+    if (trail) follow(uri);
+    followPlan(uri);
+  }
+  function landed(was, tries) {
+    if (songStarts !== was) return Promise.resolve(true);
+    if (tries < 1) return Promise.resolve(false);
+    return pause(0.1 * S.second).then(function () { return landed(was, tries - 1); });
+  }
+  function work(real) {
+    var calls = playCalls, names = nativeNames();
+    function sony(n) { return real(n < 0 ? names.previousCommand : names.nextCommand); }
+    function again() {
+      if (!todo || calls !== playCalls) return;
+      return settled(20, direct).then(function (p) {
+        direct = -1;
+        if (!todo || calls !== playCalls) return;
+        if (trail && (!sameList(trail.p, p) || p.track.uri !== trail.now)) trail = null;
+        if (keeping && (!sameList(keeping.p, p) || p.track.uri !== keeping.now)) keeping = null;
+        var t = trail, k = keeping, was = songStarts, plain = !k || k.sure, next = k ? k.next : p.next_tracks || [], back = t ? t.back : [];
+        var end = next.length, n = todo;
+        next.some(function (x, i) { if (x.uri === 'spotify:delimiter') end = i; return end === i; });
+        var last = back[back.length - 1], theirs = path((p.prev_tracks || []).slice(-1)[0], 'uri');
+        n = n > 0 ? Math.min(n, end) : -Math.min(-n, back.length);
+        if (!n || n === 1 && plain || n === -1 && plain && theirs === last && path(p, 'index.track') != null) {
+          var way = todo < 0 ? -1 : 1;
+          todo -= way;
+          if (n < 0) expect = { uri: last, via: [], back: back.slice(0, -1), next: [p.track].concat(next) };
+          return sony(way).then(function () { return landed(was, 15); }).then(function () { if (n) return again(); todo = 0; });
+        }
+        if (calmIn()) return pause(calmIn()).then(again); /* More presses can still be added up. */
+        todo = 0;
+        var here = p.track.uri === path(t, 'hidden') ? [] : [p.track.uri], uris = function (l) { return l.map(function (x) { return x.uri; }); };
+        if (n > 0) {
+          next = next.slice(n - 1);
+          var passed = uris((k ? k.next : p.next_tracks).slice(0, n - 1));
+          expect = { uri: next[0].uri, via: passed, back: t && back.concat(here, passed), next: next.slice(1) };
+        } else {
+          next = back.slice(n).map(function (u) { return t.seen[u] || { uri: u }; }).concat([p.track], next);
+          expect = { uri: next[0].uri, via: [], back: back.slice(0, n), next: next.slice(1) };
+        }
+        var goal = next[0].uri;
+        return command({ endpoint: 'set_queue', next_tracks: next.slice(0, 80), prev_tracks: p.prev_tracks || [], queue_revision: p.queue_revision }, true)
+          .then(function () { return command({ endpoint: 'skip_next' }, true); })
+          .then(function () { return landed(was, 15); }).then(function (yes) {
+            if (yes) return;
+            /* Seen when the player was still busy with the song before. */
+            return playerState().then(function (q) {
+              log('the skip got lost');
+              if (q.track.uri === goal || path(q, 'next_tracks.0.uri') !== goal) return;
+              return command({ endpoint: 'skip_next' }, true);
+            }).then(function () { return landed(was, 15); }).then(function (yes) { if (!yes) throw new Error('the player does not answer'); });
+          }).then(function () { log(n < 0 ? 'went back' : 'went on', Math.abs(n), playing === goal ? '' : 'but another song plays'); return again(); });
+      });
+    }
+    working = true;
+    return inLine(again).catch(function (e) {
+      var way = todo;
+      log('skipping:', e.message);
+      expect = trail = keeping = null;
+      if (way && calls === playCalls) return sony(way);
+    }).catch(function (e) { log('skipping:', e.message); }).then(function () { working = false; direct = -1; todo = 0; });
+  }
+  function nativeNames() { return path(S.nativeModules(), 'VshNMMediaModule.PlayerCommands') || {}; }
+  function wrapBack(media) {
+    var real = media && media.PlayerCommand;
+    if (typeof real !== 'function' || real.__spcard) return;
+    function wrapped(a) {
+      note('PRESS', a && a.command, 'after', Date.now() - startedAt, 'ms', working ? '(added up, ' + todo + ')' : '');
+      var self = this, all = arguments, names = nativeNames(), what = a && a.command, back = !!what && what === names.previousCommand;
+      if (!back && (!what || what !== names.nextCommand)) return real.apply(self, all);
+      var late = Date.now() - startedAt > 3 * S.second;
+      if (back) startedAt = Date.now();
+      if (!working) {
+        if (!trail && !keeping && !inside) return real.apply(self, all);
+        if (back && late) return real.apply(self, all); /* Later in the song it starts over, as always. */
+        if (!back && !inside && (!keeping || keeping.sure) && direct !== songStarts) { direct = songStarts; return real.apply(self, all); }
+      }
+      todo = Math.max(-10, Math.min(10, todo + (back ? -1 : 1)));
+      if (!working) work(function (name) { return Promise.resolve(real.call(self, Object.assign({}, a, { command: name }))); });
+      return Promise.resolve({ result: 0 });
+    }
+    wrapped.__spcard = true;
+    try { media.PlayerCommand = wrapped; } catch (e) { log('going back:', e.message); }
+  }
+
+  function pressPlus() {
+    if (!plusNow()) return;
+    var a = plusSong(), add = !a.added;
+    note('PRESS plus:', add ? 'add' : 'take out', titleOf(a.uri), a.busy ? '(still busy, ignored)' : '');
+    if (a.busy) return;
+    a.busy = true;
+    a.presses++;
+    var last = lastState && lastState.track.uri === a.uri ? lastState : null; /* In case the next song starts before we hear more. */
+    a.added = add;
+    showSmart();
+    var k = null;
+    /* Saving waits in the line as well: a queue sent at the same moment brings played songs among the next ones. */
+    return inLine(function () { return settled(8).then(function (p) {
+      if (p.track.uri !== a.uri) return;
+      /* Pressed again before the queue was right: what it was first counts. */
+      if (keeping && keeping.now === a.uri && sameList(keeping.p, p)) k = keeping;
+      else k = keeping = planFrom(p, path((p.prev_tracks || []).slice(-1)[0], 'uri') || '');
+      k.run = null;
+      k.sure = add && (k.sure || !k.since);
+      startTrail(p);
+    }).catch(function () {}).then(function () {
+      /* Nothing is sent to the player. With Spotify's signal "plus" the next songs were mixed anew, and once the
+         song was taken out again, going back did not find it. */
+      return gql(add ? M_SAVE : M_REMOVE, { uri: a.uri, constrainedMode: { contextUri: a.list } }, true).then(function (d) {
+        if (!path(d, (add ? 'curateItems' : 'uncurateItems') + '.responses.0.context.data')) throw new Error('Spotify did not save the change');
+      });
+    }); }).then(function () {
+      dropPages();
+      log(add ? 'added to the playlist' : 'removed from the playlist');
+      if (!k && last) startTrail(last);
+      if (k && keeping === k) keepQueue(k);
+    }).catch(function (e) {
+      log('playlist:', e.message);
+      if (keeping === k) keeping = null;
+      a.added = !add;
+      tell(add ? 'Could not add the song to the playlist.' : 'Could not remove the song from the playlist.');
+    }).then(function () { a.busy = false; showSmart(); });
+  }
+  /* "Do not show this in smart shuffle", as the X in Spotify's own apps: the player gets the signal "minus" and goes on
+     to the next song. The next songs are kept as they were. */
+  var hiding = false;
+  function pressMinus() {
+    note('PRESS X:', titleOf(playing), hiding ? '(still busy, ignored)' : '');
+    if (hiding || plusNow() !== 'add' || plusSong().busy) return;
+    var uri = playing, k = null;
+    hiding = true;
+    return inLine(function () {
+      var was = songStarts;
+      return settled(8).then(function (p) {
+        if (p.track.uri !== uri) throw new Error('the song is over');
+        k = keeping && keeping.now === uri && sameList(keeping.p, p) ? keeping : planFrom(p, '');
+        k.run = null;
+        k.sure = false;
+        k.last = '';
+        k.next = k.next.filter(function (t) { return t.uri !== uri; });
+        keeping = k;
+        startTrail(p); /* Going back at once would find a queue that is not right yet. */
+        return command({ endpoint: 'signal', signal_id: 'minus' }, true);
+      }).then(function () {
+        if (trail) { trail.hidden = uri; trail.back = trail.back.filter(function (x) { return x !== uri; }); }
+        log('hidden from smart shuffle');
+        return settled(6, was).catch(function (e) {
+          if (playing !== uri) return settled(15, was);
+          log('the player stayed, skipping');
+          return command({ endpoint: 'skip_next' }, true).then(function () { return settled(15, was); });
+        }).catch(function (e) { log('after hiding:', e.message); });
+      });
+    }).then(function () { if (k && keeping === k) keepQueue(k); }, function (e) {
+      if (k && keeping === k) keeping = null;
+      log('hiding:', e.message);
+      tell('Could not hide the song.');
+    }).then(function () { hiding = false; });
+  }
+  /* Copies of Sony's "..." button, left of the volume. They have places of their own, so the others stay where they are.
+     Theirs are 123.2 apart, and the first one starts at 213.6. That leaves room for two only if they are closer together. */
+  function plusButton(more) {
+    var now = plusNow();
+    if (!now) return null;
+    function button(id, left, icon, label, press) {
+      return element(NativeLib.View, { key: id, style: { position: 'absolute', left: left, top: 0, width: 72, height: 72 } }, ReactLib.createElement(more.type, Object.assign({}, more.props, {
+        testID: 'spcard-' + id, icon: icon, disabled: false, focusable: true, accessibilityLabel: label,
+        onPress: function () { press(); }, onFocus: function () { plusFocus = id; }, onBlur: function () { if (plusFocus === id) plusFocus = ''; }
+      })));
+    }
+    var added = now === 'added', all = [button('plus', 92.8, added ? 'done_checked' : 'add', added ? 'Remove from this playlist' : 'Add to this playlist', pressPlus)];
+    if (!added) all.unshift(button('minus', 0, 'close', 'Do not show this in smart shuffle', pressMinus));
+    return element(NativeLib.View, { style: { position: 'absolute', left: 28, top: 0, width: 164.8, height: 72 } }, all);
+  }
+  function addPlus(Player) {
+    var proto = Player && Player.prototype, real = proto && proto.render;
+    if (typeof real !== 'function' || typeof proto.renderCoverArt !== 'function' || real.__spcard) return;
+    proto.render = function () {
+      var r = real.apply(this, arguments);
+      try { change(r, /^playback-controls$/, function (c) { hookControls(c.type && c.type.prototype); return c; }); } catch (e) { log('playlist button:', e.message); }
+      return r;
+    };
+    proto.render.__spcard = true;
+  }
+  function hookControls(proto) {
+    var real = proto && proto.render;
+    if (typeof real !== 'function' || real.__spcard) return;
+    proto.render = function () {
+      var r = real.apply(this, arguments);
+      if (!this.props || this.props.serviceType !== SPOTIFY_SERVICE) return r;
+      return change(r, /^playback-controls-volume-slider$/, function (row) {
+        var all = [].concat(row.props.children), more = all.filter(function (x) { return x && x.props && x.props.testID === 'more-options-button'; })[0];
+        return more ? withProps(row, { children: all.concat(part(function () { return plusButton(more); }, undefined, 0, null, plusNow)) }) : row;
+      });
+    };
+    proto.render.__spcard = true;
+    log('playlist button added to the player');
+  }
+
+  /* The small icons under the cover. */
+  function addSmartIcon(x) {
+    var real = x && x.PlaybackState;
+    if (typeof real !== 'function' || real.__spcard) return;
+    x.PlaybackState = function (props) {
+      var r = real.apply(this, arguments);
+      if (!props || props.serviceType !== SPOTIFY_SERVICE) return r;
+      return change(r, /^playback-state-shuffle-on$/, function (icon) {
+        return part(function () { return smart.on ? withProps(icon, { style: [].concat(icon.props.style, { tintColor: GREEN }) }) : icon; }, undefined, 0, null, smartNow);
+      });
+    };
+    x.PlaybackState.__spcard = true;
+    if (x.PlaybackState !== real) log('smart shuffle icon added');
+  }
+
+  /* The mark in front of the artist, for a row that was given `spcardPick`. */
+  function markTile(Tile) {
+    var proto = Tile && Tile.prototype, real = proto && proto.render;
+    if (typeof real !== 'function' || real.__spcard) return;
+    proto.render = function () {
+      var r = real.apply(this, arguments);
+      if (!this.props || !this.props.spcardPick) return r;
+      return change(r, /-secondary-text$/, function (text) { return withMark(text); });
+    };
+    proto.render.__spcard = true;
+  }
+
+  /* The same for the song that is playing, beside its cover. */
+  function addPlayingMark(Player) {
+    var proto = Player && Player.prototype, real = proto && proto.renderCoverArt;
+    if (typeof real !== 'function' || real.__spcard) return;
+    proto.renderCoverArt = function () {
+      var r = real.apply(this, arguments);
+      try { change(r, /^track-box$/, function (box) { hookBox(box.type && box.type.prototype); return box; }); } catch (e) { log('smart shuffle:', e.message); }
+      return r;
+    };
+    proto.renderCoverArt.__spcard = true;
+  }
+  function hookBox(proto) {
+    var real = proto && proto.render;
+    if (typeof real !== 'function' || real.__spcard) return;
+    proto.render = function () {
+      var r = real.apply(this, arguments);
+      if (!this.props || this.props.serviceType !== SPOTIFY_SERVICE) return r;
+      return change(r, /^trackbox-secondary-text$/, function (text) { return part(function () { return playsPick() ? withMark(text, 7) : text; /* A line is 38 high, the mark 24. */ }, undefined, 0, null, playsPick); });
+    };
+    proto.render.__spcard = true;
+  }
+
+  /* The player's Options menu is not exported, only a function that draws it. The first drawing shows it. */
+  function addSmartEntry(x) {
+    var made = x && x.default, real = made && typeof made === 'object' && made.$$typeof && made.render;
+    if (typeof real !== 'function') return;
+    made.render = function () {
+      var r = real.apply(this, arguments);
+      made.render = real;
+      try { hookPopup(r && r.type && r.type.prototype); } catch (e) { log('smart shuffle:', e.message); }
+      return r;
+    };
+  }
+  function hookPopup(proto) {
+    var build = proto && proto.buildMenuItems, gone = proto && proto.componentWillUnmount;
+    if (typeof build !== 'function' || build.__spcard) return;
+    proto.buildMenuItems = function () {
+      var items = build.apply(this, arguments), p = this.props || {};
+      if (p.serviceType !== SPOTIFY_SERVICE) return items;
+      popup = this;
+      try { return change(items, /^playback-options-popup-shuffle-item$/, function (x) { return smart.on || smart.can ? smartChoice(x, p, items) : plainChoice(x); }); } catch (e) { log('smart shuffle:', e.message); return items; }
+    };
+    proto.buildMenuItems.__spcard = true;
+    proto.componentWillUnmount = function () { if (popup === this) popup = null; if (gone) return gone.apply(this, arguments); };
+    log('smart shuffle added to the player\'s menu');
+  }
+  function plainChoice(x) {
+    var choose = x.props.onValueChange;
+    return withProps(x, { onValueChange: function (v) { var r = choose.apply(this, arguments); if (v !== x.props.value) newOrder(v === 'shuffle_on', false); return r; } });
+  }
+  function smartChoice(x, p, items) {
+    var two = x.props.children, choose = x.props.onValueChange, on = smart.on && (!!p.shuffleMode || Date.now() < smart.until), more = {};
+    var third = withProps(two[1], { label: S.smartTitle || 'Smart shuffle', value: 'shuffle_smart', testID: 'playback-options-popup-shuffle-item-smart' });
+    /* The longer words of "Repeat" have a wider menu. */
+    items.forEach(function (i) { if (i && i.props && i.props.testID === 'playback-options-popup-repeat-item') more.menuStyle = i.props.menuStyle; });
+    return withProps(x, Object.assign(more, { children: two.concat(third), value: on ? 'shuffle_smart' : x.props.value, onValueChange: function (v) {
+      if (v === 'shuffle_smart') { if (!on) setSmart(true, true); return; }
+      if (on && v === 'shuffle_on') { setSmart(false, true); return; }
+      choose.apply(this, arguments);
+      if (on) setSmart(false, false); else if (v !== x.props.value) newOrder(v === 'shuffle_on', false);
+    } }));
   }
 
   function jumpTo(uri) {
+    note('PRESS song in Next up:', titleOf(uri));
     return command({ endpoint: 'skip_next', track: { uri: uri } }).then(player).then(function (i) {
       if (!i) throw new Error('player is not running');
       log('jumped to a later song');
@@ -982,6 +1614,7 @@
 
   /* The song takes the place of `target`, or leaves the list without one. */
   function sendChange(song, target) {
+    note('PRESS', target ? 'moved' : 'removed', 'in Next up:', titleOf(song.uri));
     var v = view;
     loads++; /* An answer that is still on its way is older than this change. */
     clearTimeout(refreshTimer);
@@ -1004,7 +1637,7 @@
      Sony's list blanks and fades in every row it gets anew, so it is left alone: the rows it has draw other songs. */
   function startMoving(song) {
     var from = own ? indexOfSong(own.rows, song) : -1;
-    if (from < 0) return;
+    if (from < 0 || waiting) return;
     moving = { name: song.name, was: coming, rows: own.rows, from: from, at: from, grabbed: Date.now() };
     placeRows(from, true);
   }
@@ -1085,7 +1718,7 @@
 
   /* A piece of the list that can be drawn again without the list knowing. */
   var parts = [], Part = null;
-  function part(draw, at, height, list) {
+  function part(draw, at, height, list, live) {
     if (!Part) {
       Part = function (props) { return ReactLib.Component.call(this, props) || this; };
       Part.prototype = Object.create(ReactLib.Component.prototype);
@@ -1097,9 +1730,12 @@
         this.title = titleNow();
         this.row = rowNow(this);
         this.keys = keysNow(this);
+        this.blank = blank;
+        if (this.props.live) this.shown = this.props.live();
+        this.pick = pickNow(this);
         if (!A) return inside;
         if (!this.y) this.y = new A.Value(0);
-        var props = { style: { transform: [{ translateY: this.y }] } };
+        var props = { style: { opacity: blank ? 0 : 1, transform: [{ translateY: this.y }] } };
         var list = this.props.list;
         if (this.keys) {
           props.onUpKeyDown = function (e) { return stepKey(list, -1, e); };
@@ -1108,7 +1744,7 @@
         return ReactLib.createElement(A.View, props, inside);
       };
     }
-    return ReactLib.createElement(Part, { draw: draw, at: at, height: height, list: list });
+    return ReactLib.createElement(Part, { draw: draw, at: at, height: height, list: list, live: live });
   }
   /* Up and down while a song is being moved. The PS5 does not move the focus of a row that has a key handler
      (tried on 13.60), so this does it, and the song glides along. That looks wrong with a held D-pad: the song
@@ -1150,7 +1786,7 @@
   function drawParts(before, near) {
     parts.slice().forEach(function (p) {
       try {
-        if (p.y ? p.row === rowNow(p) && p.keys === keysNow(p) : p.title === titleNow()) return;
+        if (p.y ? p.row === rowNow(p) && p.keys === keysNow(p) && p.blank === blank : p.title === titleNow()) return;
         var at = p.props.at, row = p.y && own.rows[at], was = row ? before.indexOf(row.context) : -1;
         if (p.y && !row) return; /* It is about to go. */
         var slide = was >= 0 && was !== at && !(moving && moving.free);
@@ -1177,11 +1813,30 @@
     var proto = row && row.type && row.type.prototype, tile = proto && proto.getTrackTile;
     if (typeof tile !== 'function' || tile.__spcard) return row;
     proto.getTrackTile = function () {
-      var t = tile.apply(this, arguments);
-      return moving && t && t.props && t.props.hasFocus ? ReactLib.createElement(t.type, Object.assign({}, t.props, { hasFocus: false })) : t;
+      var t = tile.apply(this, arguments), more = {};
+      if (!t || !t.props) return t;
+      if (moving && t.props.hasFocus) more.hasFocus = false;
+      if (this.props && this.props.spcardNumber) more.rowIndex = this.props.spcardNumber;
+      if (this.props && this.props.spcardPick) { markTile(t.type); more.spcardPick = true; }
+      return Object.keys(more).length ? ReactLib.createElement(t.type, Object.assign({}, t.props, more)) : t;
     };
     proto.getTrackTile.__spcard = true;
     return row;
+  }
+
+  /* Sony draws the rows of an album without covers and numbers them. The shuffle row is drawn like one of a
+     playlist, and the songs keep the numbers they have without it. */
+  function albumRows(list) {
+    var row = list.renderRow;
+    if (typeof row !== 'function' || row.__spcard) return;
+    list.renderRow = function (item) {
+      var r = row.apply(this, arguments);
+      if (!r || !r.props || !item || r.props.subType !== 'albumtrack') return r;
+      if (item.id === 'spcard-shuffle') return withProps(r, { subType: 'playlist' });
+      var at = String(item.context || '').split(MARK)[1];
+      return /^\d+$/.test(at || '') ? withProps(noPlayIcon(r), { spcardNumber: +at + 1 }) : r;
+    };
+    list.renderRow.__spcard = true;
   }
 
   /* The list's own handlers, which it looks up at every key press, and how it draws a row. */
@@ -1198,7 +1853,10 @@
     if (typeof close === 'function') list.onCloseOptionMenu = function () { var r = close.apply(this, arguments); menuClosed(list); return r; };
     if (typeof open === 'function') list.onOptionsKeyDown = function () { menuOpened(list); return open.apply(this, arguments); };
     if (typeof row === 'function') list.renderRow = function (item, section, n) {
-      return part(function () { return noPlayIcon(row.call(list, own && own.given[n] === item ? own.rows[n] : item, section, n)); }, +n, list.getListRowHeightByContextType('playlist', ''), list);
+      return part(function () {
+        var song = own && own.given[n] === item ? own.rows[n] : item, r = noPlayIcon(row.call(list, song, section, n));
+        return r && song && isPick(song.uri) ? withProps(r, { spcardPick: true }) : r;
+      }, +n, list.getListRowHeightByContextType('playlist', ''), list);
     };
   }
 
@@ -1681,7 +2339,7 @@
     var source = proto.updateTracklistModel;
     proto.updateTracklistModel = function (rows) { return source.call(this, own && rows === own.rows ? own.given : rows); };
     var draw = proto.render;
-    proto.render = function () { catchKeys(this); return hidden(this) ? null : draw.apply(this, arguments); };
+    proto.render = function () { albumRows(this); catchKeys(this); return hidden(this) ? null : draw.apply(this, arguments); };
     log('queue entry added to the song list');
     return true;
   }
@@ -1768,7 +2426,7 @@
     } });
     if (!React || !styles) return false;
     ReactLib = React;
-    for (var n in c) try { if (c[n] && c[n].exports) { watchPage(c[n].exports); fillEvents(c[n].exports); addQueueItem(c[n].exports.default); addTileQueueItem(c[n].exports.default); addTileArtist(c[n].exports.default); } } catch (e) {}
+    for (var n in c) try { if (c[n] && c[n].exports) { watchPage(c[n].exports); fillEvents(c[n].exports); addQueueItem(c[n].exports.default); addTileQueueItem(c[n].exports.default); addTileArtist(c[n].exports.default); addSmartIcon(c[n].exports); addSmartEntry(c[n].exports); addPlayingMark(c[n].exports.default); addPlus(c[n].exports.default); } } catch (e) {}
     var create = styles.create;
     function watched(o) {
       if (o && o.fcMusic && o.connectionStatus && loading.length) loading[loading.length - 1].music = true;
@@ -1783,7 +2441,7 @@
         var me = { music: false };
         loading.push(me);
         try { var r = make.apply(this, arguments); } finally { loading.pop(); }
-        try { watchPage(module.exports); fillEvents(module.exports); addQueueItem(module.exports.default); addTileQueueItem(module.exports.default); addTileArtist(module.exports.default); } catch (e) {}
+        try { watchPage(module.exports); fillEvents(module.exports); addQueueItem(module.exports.default); addTileQueueItem(module.exports.default); addTileArtist(module.exports.default); addSmartIcon(module.exports); addSmartEntry(module.exports); addPlayingMark(module.exports.default); addPlus(module.exports.default); } catch (e) {}
         if (me.music) {
           try { module.exports.default = withoutPsn(module.exports.default, React); log('music page opens without PSN'); }
           catch (e) { log('music page:', e.message); }
@@ -1805,8 +2463,10 @@
     if (!ok && nm && nm.VshNMPsnAccountModule) ok = wrapToken(nm.VshNMPsnAccountModule, 'GetAccessToken');
     S.ready = ok;
     var plays = playHook = wrapPlay(nm && nm.VshNMMediaModule);
+    wrapBack(nm && nm.VshNMMediaModule);
     fillPlayInfo(nm && nm.VshNMMediaModule);
     log('installed, token hook', ok ? 'ok' : 'MISSING', 'play hook', plays ? 'ok' : 'MISSING', 'page hook', page ? 'ok' : 'MISSING');
+    setTimeout(function () { loadEarly(4); }, 3000);
   });
 
   /* ---- Where the Spotify session comes from ---- */
@@ -1971,6 +2631,34 @@
     });
   }
 
+  /* ---- Ready before the card is opened ----
+     The payload was just loaded or the menus started anew. The player is started, signed in and asked for the
+     shelves right away, so that the first opening does not wait for that. Not without a saved login, because then
+     the user has to pick the PS5 on the phone first, and not while another service has the music. */
+  function loadEarly(tries) {
+    var began = Date.now();
+    if (homeCache || homeLoad) return Promise.resolve(); /* opened already */
+    return Promise.all([savedLogin(), player(), otherMusic()]).then(function (r) {
+      if (!r[0] || (!r[1] && r[2])) { log('not loading early:', r[0] ? 'other music' : 'no saved login'); return; }
+      return getSession().then(function (s) {
+        if (s) return refreshShelves().then(function () { log('ready before opening, in', Date.now() - began, 'ms'); });
+        gaveUp = 0; /* The opening may try at once. */
+        /* The other card may be the one that starts the player. */
+        if (tries > 1) return pause(5 * S.second).then(function () { return loadEarly(tries - 1); });
+      });
+    }).catch(function (e) { gaveUp = 0; log('loading early:', e.message); });
+  }
+  function otherMusic() {
+    var nm = nativeModules(), media = nm && nm.VshNMMediaModule;
+    if (!media || typeof media.GetCurrentServiceType !== 'function') return Promise.resolve(false);
+    return Promise.resolve(media.GetCurrentServiceType()).then(function (r) {
+      var type = r && typeof r === 'object' ? r.serviceType : r;
+      log('music service now:', JSON.stringify(r));
+      return type > 0 && type !== SPOTIFY_SERVICE;
+    }, function (e) { log('music service:', e.message); return true; });
+  }
+  S.loadEarly = loadEarly;
+
   function signedOut(i) {
     return askPlayer(i.srcId, { func: SIGNED_IN, args: [] }, function (m, ours) { return ours ? { yes: m.payload === false } : undefined; }).then(function (r) { return r.yes; }, function () { return false; });
   }
@@ -2005,6 +2693,7 @@
   /* The same request Spotify's own app sends for "Add to queue". */
   function addToQueue(uri) {
     var why = 'Could not add to queue. Play something first.';
+    keeping = null;
     return player().then(function (i) {
       if (!i) throw new Error('player is not running');
       /* While DJ plays, the player accepts the song and then ignores it. */
@@ -2029,14 +2718,33 @@
 
   /* Uses the console's own command, like the shuffle button in the card. A player that has just
      started ignores it for a moment. */
+  var shuffleAsk = 0;
   function shuffleOn(media) {
+    var ask = ++shuffleAsk;
     return keepTrying(function () {
+      if (ask !== shuffleAsk) return Promise.resolve('left');
       return player().then(function (i) {
         if (!i) return null;
         if (i.shuffleMode === 1) return true;
         return Promise.resolve(media.PlayerCommand({ command: media.PlayerCommands.shuffleOnCommand, srcId: i.srcId, playbackSource: i.playbackSource })).then(function () { return null; });
       });
-    }, 10, 2).then(function (on) { log(on ? 'shuffle is on' : 'shuffle did not turn on'); });
+    }, 10, 2).then(function (on) { if (on !== 'left') log(on ? 'shuffle is on' : 'shuffle did not turn on'); });
+  }
+  /* For a song pressed in an album. Waits until the album plays: Spotify remembers shuffle for each list, and
+     the one before should keep its own. Every press starts a new player, which says that shuffle is off until its
+     song has started, so "off" only counts after that, and twice in a row. */
+  function shuffleOff(media, uri) {
+    var ask = ++shuffleAsk, seen = '', before = songStarts, off = 0;
+    return keepTrying(function () {
+      if (ask !== shuffleAsk) return Promise.resolve('left');
+      return player().then(function (i) {
+        seen = i ? i.contextUri + ' shuffle ' + i.shuffleMode + ' songs started ' + (songStarts - before) : 'no player';
+        if (!i || i.contextUri !== uri || (i.shuffleMode !== 1 && songStarts === before)) return null;
+        if (i.shuffleMode !== 1) return ++off > 1 || null;
+        off = 0;
+        return Promise.resolve(media.PlayerCommand({ command: media.PlayerCommands.shuffleOffCommand, srcId: i.srcId, playbackSource: i.playbackSource })).then(function () { return null; });
+      });
+    }, 20, 4).then(function (done) { if (done !== 'left') log(done ? 'album in order' : 'album may not be in order: ' + seen); });
   }
 
   function handToPlayer(a) {
@@ -2071,7 +2779,10 @@
             return handToPlayer(Object.assign({}, a, { uri: uri, offset: 0, offsetUri: song }));
           });
         }
-        if (where !== 'shuffle') return start(Object.assign({}, a, { uri: uri, offset: +where }));
+        if (where !== 'shuffle') return start(Object.assign({}, a, { uri: uri, offset: +where })).then(function (r) {
+          if (uriType(uri) === 'album' && r && !r.result) shuffleOff(media, uri);
+          return r;
+        });
         return randomPosition(uri).then(function (n) {
           log('shuffle play from', n);
           return start(Object.assign({}, a, { uri: uri, offset: n, offsetUri: '' }));
@@ -2080,6 +2791,10 @@
       return start(a);
     }
     function start(a) {
+      trail = expect = null;
+      todo = 0;
+      playCalls++;
+      note('PRESS play', a && a.uri, 'offset', a && a.offset);
       var p = real.call(media, a);
       if (!a || a.serviceType !== SPOTIFY_SERVICE || !/^spotify:/.test(a.uri || '')) return p;
       function failed(why, finish) {
@@ -2159,11 +2874,34 @@
     return n;
   }
 
+  /* The diary, in development mode only: each press, each command we send, each song that starts, and the queue
+     whenever it changes, so that a problem can be followed afterwards. Read with ui-research/diary.py. */
+  var titles = {}, lastQueue = '';
+  function note() { if (cardLogOn) S.onLog('>> ' + [].slice.call(arguments).join(' ')); }
+  function titleOf(t) {
+    var uri = t.uri || String(t), name = path(t, 'metadata.title') || path(songs[uri], 'name') || titles[uri];
+    if (name) titles[uri] = name;
+    return (path(t, 'metadata.provider') === 'enhanced_recommendation' ? '*' : '') + (name || uri.split(':').pop().slice(0, 6));
+  }
+  function queueLine(p) {
+    var next = p.next_tracks || [], line = function (l) { return l.map(titleOf).join(' / '); };
+    return 'QUEUE now ' + titleOf(p.track) + ' (place ' + (p.index ? p.index.track : 'none') + (p.is_paused ? ', paused' : '') + ') | before: ' + line((p.prev_tracks || []).slice(-5)) + ' | next ' + next.length + ': ' + line(next.slice(0, 12)) +
+      ' | shuffle ' + path(p, 'options.shuffling_context') + ' ' + path(p, 'options.modes.context_enhancement') + (trail ? ' | kept: ' + trail.back.slice(-5).map(titleOf).join(' / ') : '');
+  }
+  function diary() {
+    var wait = function () { setTimeout(diary, 700); };
+    if (!S._test.player || !session) return wait();
+    authed(function (t) { return spotify(STATE, t); }).then(function (r) {
+      var p = path(r, 'player_state'), line = p && p.track ? queueLine(p) : 'QUEUE nothing plays';
+      if (line !== lastQueue) note(lastQueue = line);
+    }).catch(function (e) { note('QUEUE not readable:', e.message); }).then(wait);
+  }
+
   var cardLogOn = false;
   function dev() {
     local('/dev').then(function (r) { return r.ok ? r.text() : null; }).then(function (src) {
       if (src == null) return;
-      if (!cardLogOn) { cardLogOn = true; showCardLog(); }
+      if (!cardLogOn) { cardLogOn = true; showCardLog(); diary(); }
       if (src !== lastCmd) {
         lastCmd = src;
         var steps;
@@ -2182,6 +2920,6 @@
   S.nativeModules = nativeModules;
   S.getSession = getSession;
   S.forget = function () { session = null; dropCaches(); savedFor = null; gaveUp = 0; };
-  S._test = { traceRows: traceRows, hidden: hidden, watchMusicPage: watchMusicPage, answer: answer, uriType: uriType, pickImage: pickImage };
+  S._test = { traceRows: traceRows, hidden: hidden, blank: function () { return blank; }, watchMusicPage: watchMusicPage, answer: answer, skipping: function () { return working; }, playerState: playerState, uriType: uriType, pickImage: pickImage };
   }
 })(globalThis);

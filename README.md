@@ -2,6 +2,13 @@
 
 Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists and recommendations, can start songs and podcast episodes, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
 
+New in v0.4.0:
+
+- **Smart shuffle:** open the `...` menu in the player and pick "Smart shuffle" under Shuffle. Spotify mixes songs that fit into your playlist and marks them green. It remembers the setting for each playlist. Albums and artists do not have it.
+- **Add or hide a mixed-in song:** while one plays in a playlist of your own, there are two buttons left of the volume. **+** adds it to the playlist, pressing it again takes it out. **X** hides it from smart shuffle and skips to the next song.
+- **Shuffle an album:** the first row of every album with more than one song is "Shuffle album". Pressing a song in an album plays the album in order from there.
+- **Ready before you open it:** once you have signed in, the card loads right after the ELF. Spotify's player starts with it, so the PS5 shows up in the device list on your phone.
+
 New in v0.3.0:
 
 - **Search Spotify:** the first row on the left opens the PS5 keyboard. The results are songs, artists, albums, playlists and podcasts, and the last search stays in the list.
