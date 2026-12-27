@@ -2598,20 +2598,30 @@
     });
   }
 
+  /* The card can only say "Can't load" until somebody has signed in, so a message says what to do. One opening asks
+     for the login several times, hence at most once a minute. */
+  var phoneAsked = 0;
+  function askForPhone() {
+    if (Date.now() - phoneAsked < 60000) return;
+    phoneAsked = Date.now();
+    tell(S.phoneText || 'Spotify: play a song on your phone and pick this PS5 there. Then open Music again.');
+  }
+
   /* First sign-in: the phone finds the PS5 only while the player runs, and nothing else starts it. */
   function waitForPhone() {
     return local('/start', '').then(function (r) {
       if (!r.ok) return null; /* the other card is doing it */
-      return startPlayer().then(function () { log('no login yet: player started, pick the PS5 on the phone'); return null; });
+      return startPlayer().then(function () { log('no login yet: player started, pick the PS5 on the phone'); askForPhone(); return null; });
     }).catch(function (e) { gaveUp = Date.now(); log('start for the phone:', e.message); return null; });
   }
 
-  /* `running` is a player that is signed out or cannot get tokens, or null when there is none. */
-  function restoreLogin(running) {
+  /* `running` is a player that is signed out or cannot get tokens, or null when there is none. `out`: it is signed out. */
+  function restoreLogin(running, out) {
     if (Date.now() - gaveUp < RETRY_AFTER) return Promise.resolve(null);
     var began = Date.now();
     return savedLogin().then(function (l) {
-      if (!l) return running ? (log('no remembered login for the player'), null) : waitForPhone();
+      if (!l && !running) return waitForPhone();
+      if (!l) { log('no remembered login for the player'); if (out) askForPhone(); return null; }
       return local('/start', '').then(function (r) {
         if (!r.ok) return null; /* the other card is doing it */
         return (running ? Promise.resolve(running) : startPlayer()).then(function (i) {
@@ -2674,7 +2684,7 @@
         return signedOut(i).then(function (yes) {
           if (!yes) { log('player:', e.message); return restoreLogin(i); }
           return local('/signed-out', String(i.srcId)).then(function (a) {
-            if (!a.ok) return restoreLogin(i);
+            if (!a.ok) return restoreLogin(i, true);
             log('signed out, login forgotten');
             return null;
           });
