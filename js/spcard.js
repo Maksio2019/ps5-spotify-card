@@ -2084,7 +2084,7 @@
     if (!song) return [];
     var items = [ReactLib.createElement(Button, { label: S.removeTitle || 'Remove from queue', testID: 'tracklist-option-remove-from-queue', onPress: function () { removeNext(song); } })];
     if (own.rows.length > 1) items.unshift(ReactLib.createElement(Button, { label: S.moveTitle || 'Move', testID: 'tracklist-option-move', onPress: function () { startMoving(song); } }));
-    if (queuedUris(lastState).length > 1) items.push(ReactLib.createElement(Button, { label: S.clearTitle || 'Clear queue', testID: 'tracklist-option-clear-queue', onPress: function () { clearQueue(song); } }));
+    if (queuedUris(lastState).length) items.push(ReactLib.createElement(Button, { label: S.clearTitle || 'Clear queue', testID: 'tracklist-option-clear-queue', onPress: function () { clearQueue(song); } }));
     return items;
   }
 
