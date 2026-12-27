@@ -2,7 +2,7 @@
 
 Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists and recommendations, can start songs and podcast episodes, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
 
-In the next version (not released yet, already in this source):
+New in v0.5.0:
 
 - **Settings:** the last row on the left. There you can turn on messages for added songs, keep search results for 10 minutes after closing Music, and hide the PlayStation playlists or podcasts.
 - **More in the Options menu:** "Play next" puts a song before the ones you queued earlier, "Clear queue" empties the queue, and a song can be added to your own playlist while that playlist plays.

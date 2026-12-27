@@ -685,8 +685,9 @@
         return (missing.length ? askSongs(missing).catch(function (e) { log('queued songs:', e.message); }) : Promise.resolve()).then(function () {
           var items = list.map(find).filter(Boolean);
           if (i && items[0] && playsNow(items[0], i)) items.shift();
-          /* The server needs a moment to learn about a song queued here. */
-          if (Date.now() - queuedAt < 3000) items = items.concat(notIn(items, queued));
+          /* The server needs a moment to learn about a song queued here. Another edition can have another title too, so
+             each song that only the server knows stands for one of ours. */
+          if (Date.now() - queuedAt < 3000) items = items.concat(notIn(items, queued).slice(notIn(queued, items).length));
           queued = items;
           return items.slice();
         });
@@ -2467,6 +2468,14 @@
       return press.apply(this, arguments);
     };
     v.onShelvesPress.__spcard = true;
+    /* With nothing playing, Sony ends the loading by moving the focus to row 0. That is Search, while the right side shows the row below it. */
+    var top = v.forceShelvesListFocusToTop;
+    if (typeof top === 'function') v.forceShelvesListFocusToTop = function () {
+      var list = v.shelvesListRef;
+      if (!list || typeof list.setFocusIndex !== 'function' || !belowSearch(path(v, 'state.playlistsSections'))) return top.apply(this, arguments);
+      list.setFocusIndex({ itemIndex: 1, sectionIndex: 0, animated: false, forceSetFocus: false });
+      if (typeof list.scrollTo === 'function') list.scrollTo({ firstVisibleItemIndex: 0, animated: false });
+    };
     var back = v.onHandleBack;
     /* Back from the player shows the list being played. One with a single song is skipped: back to the tiles. */
     if (typeof back === 'function') v.onHandleBack = function (e, scene) {
