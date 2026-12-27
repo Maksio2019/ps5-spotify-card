@@ -2689,6 +2689,8 @@
   var PLAY_CONTEXT = 1, ENQUEUE = 2;
 
   function tell(text) { local('/toast', text).catch(function () {}); }
+  /* A message can have 200 bytes, and a character can need three. */
+  function shortName(name) { return name.length > 60 ? name.slice(0, 58).replace(/[\uD800-\uDBFF]$/, '') + '\u2026' : name; }
 
   /* The same request Spotify's own app sends for "Add to queue". */
   function addToQueue(uri) {
@@ -2699,8 +2701,11 @@
       /* While DJ plays, the player accepts the song and then ignores it. */
       if (i.contextUri === DJ) { why = 'The queue is not available while DJ is playing.'; throw new Error('not while DJ plays'); }
       return askPlayer(i.srcId, { func: ENQUEUE, args: [uri], ns: 'play' }, function (m, ours) { return ours || undefined; }).then(function (r) { var song = songs[uri] || findItem(uri); if (song) { queued.push(song); queuedAt = Date.now(); } refreshTwice(); return r; });
-    }).then(function () { log('added to the queue'); },
-      function (e) { log('queue:', e.message); tell(why); });
+    }).then(function () {
+      var song = songs[uri] || findItem(uri);
+      log('added to the queue');
+      tell('Added to queue' + (song && song.name ? ': ' + shortName(song.name) : '.'));
+    }, function (e) { log('queue:', e.message); tell(why); });
   }
 
   /* A position to start from. Songs already known to be unavailable are avoided. */
