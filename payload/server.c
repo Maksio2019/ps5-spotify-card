@@ -21,6 +21,7 @@
 #define SHELVES  DIR "/shelves.json"
 #define STOP     DIR "/stop"
 #define RUNNING  DIR "/running"
+#define SETTINGS DIR "/settings.json"
 #define MAX_FILE 0x80000u
 
 char g_key[33];
@@ -90,6 +91,11 @@ static int save_file(const char *path, const char *b, size_t n) {
 /* The last shelves, shown while the player signs in. They belong to the remembered login and go with it. */
 static int save_shelves(const char *b, size_t n) {
     return n && b[0] == '{' && exists(LOGIN) && save_file(SHELVES, b, n);
+}
+
+/* What was chosen in the card's settings. Not part of the login, so it stays after signing out. */
+static int save_settings(const char *b, size_t n) {
+    return n && n <= 4096 && b[0] == '{' && save_file(SETTINGS, b, n);
 }
 
 static int save_login(const char *b, size_t n) {
@@ -168,6 +174,8 @@ static void serve_one(int fd) {
     else if (!strncmp(req, "POST /login ", 12)) answer(fd, save_login(body, n - (size_t)(body - req)) ? 200 : 500, "text/plain", "", 0);
     else if (!strncmp(req, "GET /shelves ", 13)) answer_file(fd, SHELVES, "application/json");
     else if (!strncmp(req, "POST /shelves ", 14)) answer(fd, n == need && save_shelves(body, n - (size_t)(body - req)) ? 200 : 409, "text/plain", "", 0);
+    else if (!strncmp(req, "GET /settings ", 14)) answer_file(fd, SETTINGS, "application/json");
+    else if (!strncmp(req, "POST /settings ", 15)) answer(fd, n == need && save_settings(body, n - (size_t)(body - req)) ? 200 : 409, "text/plain", "", 0);
     else if (!strncmp(req, "POST /signed-out ", 17)) {
         int left = seen > 0 && strtol(body, NULL, 10) == seen;
         if (left) { unlink(LOGIN); unlink(SHELVES); seen = 0; }

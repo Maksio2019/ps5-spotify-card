@@ -62,6 +62,11 @@ try:
     ok("login kept: another player", (ask("POST", "/signed-out", K, "8")[0], os.path.exists(path)), (409, True))
     ok("login deleted after signing out", (ask("POST", "/signed-out", K, "7")[0], os.path.exists(path), os.path.exists(path + ".new"), os.path.exists(shelf)), (200, False, False, False))
     ok("no shelves without a login", (ask("POST", "/shelves", K, H.encode())[0], os.path.exists(shelf)), (409, False))
+    sets = data + "/settings.json"
+    ok("no settings yet", ask("GET", "/settings", K)[0], 404)
+    ok("settings need the key", (ask("POST", "/settings", {}, "{}")[0], ask("GET", "/settings", {})[0], os.path.exists(sets)), (403, 403, False))
+    ok("settings saved, also without a login", (ask("POST", "/settings", K, '{"confirm":true}')[0], ask("GET", "/settings", K)), (200, (200, b'{"confirm":true}')))
+    ok("junk does not replace them", (ask("POST", "/settings", K, "x")[0], ask("POST", "/settings", K, "{" + "x" * 5000)[0], open(sets).read()), (409, 409, '{"confirm":true}'))
     s = socket.create_connection(("127.0.0.1", 18098)); s.sendall(b"GET /session HTT"); t = time.time()
     ok("a stuck client does not block the rest", ask("GET", "/session", K)[0], 200); ok("recovered in time", time.time() - t < 5, True)
     for junk in (b"\r\n\r\n", b"POST /log HTTP/1.1\r\nContent-Length: -5\r\n\r\n", b"POST /log HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\n", b"A" * 200000):

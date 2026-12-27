@@ -2,24 +2,32 @@
 
 Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists and recommendations, can start songs and podcast episodes, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
 
+In the next version (not released yet, already in this source):
+
+- **Settings:** the last row on the left. There you can turn on messages for added songs, keep search results for 10 minutes after closing Music, and hide the PlayStation playlists or podcasts.
+- **More in the Options menu:** "Play next" puts a song before the ones you queued earlier, "Clear queue" empties the queue, and a song can be added to your own playlist while that playlist plays.
+- **PlayStation playlists:** "Featured on PlayStation" and "Gaming music" are back.
+- **More to pick from:** all your playlists instead of the first 50, longer rows, and an artist's albums in the search results.
+- **Smart shuffle in the small player:** you can turn it on there too, and mixed-in songs are marked.
+- **Podcasts** show how far you have listened, with date and length.
+
 New in v0.4.0:
 
 - **Smart shuffle:** open the `...` menu in the player and pick "Smart shuffle" under Shuffle. Spotify mixes songs that fit into your playlist and marks them green. It remembers the setting for each playlist. Albums and artists do not have it.
 - **Add or hide a mixed-in song:** while one plays in a playlist of your own, there are two buttons left of the volume. **+** adds it to the playlist, pressing it again takes it out. **X** hides it from smart shuffle and skips to the next song.
-- **Add any song to the playlist that plays:** while a playlist of your own plays, press the Options button on a song and pick "Add to" with the name of that playlist.
 - **Shuffle an album:** the first row of every album with more than one song is "Shuffle album". Pressing a song in an album plays the album in order from there.
 - **Ready before you open it:** once you have signed in, the card loads right after the ELF. Spotify's player starts with it, so the PS5 shows up in the device list on your phone.
 
 New in v0.3.0:
 
 - **Search Spotify:** the first row on the left opens the PS5 keyboard. The results are songs, artists, albums, playlists and podcasts, and the last search stays in the list.
-- **Change what comes next:** press the Options button on a song in "Next up" to move it, remove it from the queue or clear the whole queue. While moving, up and down carry the song, X places it and Circle cancels.
+- **Change what comes next:** press the Options button on a song in "Next up" to move it or remove it from the queue. While moving, up and down carry the song, X places it and Circle cancels.
 - **See the whole queue:** "Next up" shows as many songs as Spotify's server knows, about 80 instead of 15, including songs you queued on your phone or PC.
 
 Since v0.2.0 you can also:
 
 - **Shuffle a playlist:** the first row of every playlist and of Liked Songs is "Shuffle play". It starts at a random song and turns shuffle on.
-- **Queue a song:** highlight a song or podcast episode, press the Options button and pick "Add to queue", or "Play next" to put it before the songs you queued earlier. Something has to be playing already, and it does not work while Spotify's DJ plays.
+- **Queue a song:** highlight a song or podcast episode, press the Options button and pick "Add to queue". Something has to be playing already, and it does not work while Spotify's DJ plays.
 - **See what comes next:** the list below the player shows the next songs in their real order, queued songs first. Press one to jump straight to it.
 - **Start Spotify's DJ**, if your account has it: open DJ and press "Start DJ".
 

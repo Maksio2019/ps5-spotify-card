@@ -31,7 +31,8 @@ open(b + '/script_embed.h', 'w').write('static const unsigned char spcard_js[] =
 open('../out/cave.bin', 'wb').write(cave); open('../out/cave_syms.h', 'w').write(''.join('#define CAVE_%s 0x%xu\n' % (k.upper(), v) for k, v in syms.items()))
 print('cave', len(cave), 'bytes, script', len(src), 'bytes')
 PY
-# The tag, or the last tag and the commit, for the log.
-VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo unknown)
+# For the log: what was set by the caller, or the last tag and the commit. A release is built before its tag exists,
+# so there it has to be set: VERSION=v0.5.0 payload/build.sh
+VERSION=${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo unknown)}
 "$CC" -O2 -Wall -Wextra -DVERSION="\"$VERSION\"" -I"$B" main.c server.c -lpthread -lkernel_sys -o ../out/spotify-card.elf
 ls -l ../out/spotify-card.elf
