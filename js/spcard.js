@@ -2258,9 +2258,13 @@
   var SETTINGS = [
     { key: 'confirm', name: 'Confirm added songs', text: 'Notifications: added to queue, plays next, added to a playlist' },
     { key: 'keepSearch', name: 'Keep search results', text: 'For 10 minutes after closing Music' },
-    { key: 'playstation', name: 'PlayStation playlists', text: 'Featured and Gaming music rows. Changes when you reopen Music', on: true },
-    { key: 'podcasts', name: 'Podcasts', text: 'Shows and episodes in rows. Changes when you reopen Music', on: true }
+    { key: 'playstation', name: 'PlayStation playlists', text: 'Featured on PlayStation and Gaming music rows', on: true, late: true },
+    { key: 'podcasts', name: 'Podcasts', text: 'In rows like Recently played.\nOff: only in Your Episodes', on: true, late: true }
   ];
+  /* `late`: the rows only change at the next opening, and the text says so while there is something to see then.
+     `before`: how a changed one was when Music was opened. */
+  var before = {};
+  function settingText(s) { return s.late && s.key in before && before[s.key] !== pref(s.key) ? 'Reopen Music to see the change' : s.text; }
   function pref(key) { return key in prefs ? prefs[key] : SETTINGS.some(function (s) { return s.key === key && !!s.on; }); }
   /* The shelves load before the menu is opened, and need to know what was chosen. */
   var prefsAsked = null;
@@ -2270,6 +2274,7 @@
   /* Asked at each opening, because the other card may have changed them. */
   function loadPrefs() {
     var was = prefChanges;
+    before = {};
     return prefsAsked = local('/settings').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       if (!d || was !== prefChanges) return;
       SETTINGS.forEach(function (s) { if (typeof d[s.key] === 'boolean') prefs[s.key] = d[s.key]; else delete prefs[s.key]; });
@@ -2277,6 +2282,7 @@
     }).catch(function (e) { log('settings:', e.message); });
   }
   function flip(s) {
+    if (!(s.key in before)) before[s.key] = pref(s.key);
     prefs[s.key] = !pref(s.key);
     prefChanges++;
     log('setting', s.key, prefs[s.key] ? 'on' : 'off');
@@ -2294,7 +2300,9 @@
     return change(r, /-spcard-setting$/, function (row) {
       var text = [].concat(row.props.children).filter(function (x) { return x && x.props && !/-thumbnail$/.test(x.props.testID || ''); })[0];
       var knob = part(function () { return ReactLib.createElement(NativeLib.Switch, { value: pref(s.key), focusable: false, testID: 'spcard-switch-' + s.key }); }, undefined, 0, null, function () { return pref(s.key); });
-      text = change(text, /-secondary-text$/, function (line) { return withProps(line, { numberOfLines: 2 }); });
+      text = change(text, /-secondary-text$/, function (line) {
+        return part(function () { return withProps(line, { numberOfLines: 2, children: settingText(s) }); }, undefined, 0, null, function () { return settingText(s); });
+      });
       /* Sony's margin at the top is made for a cover. Without it the text sits in the middle of the row. */
       return withProps(row, { style: [].concat(row.props.style, { marginTop: 0 }), children: [withProps(text, { key: 'text', style: [].concat(text.props.style, { marginLeft: 0, height: 'auto', alignSelf: 'center' }) }), element(NativeLib.View, { key: 'switch', style: { flex: 1, alignItems: 'flex-end', justifyContent: 'center' } }, knob)] });
     });
