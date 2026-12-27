@@ -2006,6 +2006,24 @@
     return list('tracks', function (t) { return fromWebTrack(t); }).concat(list('artists', plain('artist')), list('albums', plain('album')), list('playlists', fromWebPlaylist)).slice(0, SEARCH_MAX);
   }
 
+  /* Spotify's search has only a few albums in it. When the best match is an artist, the artist's own albums follow
+     the other results. They are part of the answer that the list of popular songs is made of. */
+  var ALBUMS_MAX = 20;
+  function withAlbums(items) {
+    var artist = items[0];
+    if (!artist || artist.type !== 'artist') return Promise.resolve(items);
+    return within(gql(Q_ARTIST, { uri: artist.uri, includeTopTrackCoverArt: true }), 2500, 'albums').then(function (d) {
+      var seen = {}, albums = (path(d, 'artistUnion.discography.albums.items') || []).map(function (x) {
+        var a = path(x, 'releases.items.0');
+        return a && a.uri && a.name ? { uri: a.uri, name: a.name, type: 'album', image: pickImage(path(a, 'coverArt.sources')), artists: [artist.name], playable: true } : null;
+      }).filter(Boolean).slice(0, ALBUMS_MAX);
+      items.forEach(function (i) { seen[i.uri] = true; });
+      albums = albums.filter(function (a) { return !seen[a.uri]; });
+      log('search:', albums.length, 'more albums of the artist');
+      return items.concat(albums);
+    }).catch(function (e) { log('albums of the artist:', e.message); return items; });
+  }
+
   function search(text) {
     var n = ++searches, started = Date.now();
     asking = text;
@@ -2013,7 +2031,7 @@
     return gql(Q_SEARCH, { searchString: text, limit: SEARCH_MAX, includeVideos: false }).then(fromSearch).catch(function (e) {
       log('search:', e.message);
       return web('/search?type=track,artist,album,playlist&limit=6&q=' + encodeURIComponent(text)).then(fromWebSearch);
-    }).then(function (items) {
+    }).then(withAlbums).then(function (items) {
       return Promise.all([addCounts([{ items: items }]), addArtists([{ items: items }])]).then(function () {
         if (n !== searches) return; /* a newer search is running */
         log('search:', items.length, 'results in', Date.now() - started, 'ms');
