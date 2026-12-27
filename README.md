@@ -6,6 +6,7 @@ New in v0.4.0:
 
 - **Smart shuffle:** open the `...` menu in the player and pick "Smart shuffle" under Shuffle. Spotify mixes songs that fit into your playlist and marks them green. It remembers the setting for each playlist. Albums and artists do not have it.
 - **Add or hide a mixed-in song:** while one plays in a playlist of your own, there are two buttons left of the volume. **+** adds it to the playlist, pressing it again takes it out. **X** hides it from smart shuffle and skips to the next song.
+- **Add any song to the playlist that plays:** while a playlist of your own plays, press the Options button on a song and pick "Add to" with the name of that playlist.
 - **Shuffle an album:** the first row of every album with more than one song is "Shuffle album". Pressing a song in an album plays the album in order from there.
 - **Ready before you open it:** once you have signed in, the card loads right after the ELF. Spotify's player starts with it, so the PS5 shows up in the device list on your phone.
 
