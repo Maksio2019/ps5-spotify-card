@@ -45,6 +45,10 @@
 #define CAVE_SIZE  0x4000u
 #define SCRIPT_CAP 0x40000u
 
+#ifndef VERSION /* set by build.sh */
+#define VERSION "unknown"
+#endif
+
 typedef struct notify_request { char useless[45]; char message[3075]; } notify_request_t;
 int sceKernelSendNotificationRequest(int, notify_request_t *, size_t, int);
 
@@ -333,10 +337,11 @@ int main(void) {
     uint8_t rnd[16];
     arc4random_buf(rnd, sizeof(rnd));
     for (int i = 0; i < 16; i++) snprintf(g_key + i * 2, 3, "%02x", rnd[i]);
-    unlink(DIR "/log.txt");
-    unlink(DIR "/card.txt");
+    /* After a freeze the ELF is often loaded again before anybody looks at the logs, so one load back is kept. */
+    rename(DIR "/log.txt", DIR "/log.old.txt");
+    if (rename(DIR "/card.txt", DIR "/card.old.txt")) unlink(DIR "/card.old.txt"); /* None from that load. */
     unlink(DIR "/stop");
-    say("start, firmware %08x, console on for %ld s", kernel_get_fw_version(), uptime());
+    say("start, version %s, firmware %08x, console on for %ld s", VERSION, kernel_get_fw_version(), uptime());
 
     pthread_t t;
     g_toast = toast;

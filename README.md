@@ -86,7 +86,7 @@ Load the ELF again after each reboot. You do not need the phone again: the card 
 - **"Can't load" later on:** check that the PS5 is online, including any DNS payload you use. Then close the card, wait a minute and open it again. If it stays, pick the PS5 on your phone once more.
 - **"You're not signed in":** this is Sony's PSN message. v0.1.0 shows it unless np-fake-signin is running or a USB drive is connected. Update to v0.1.1 or newer.
 - **The menus are stuck:** hold the power button until the second beep. Do not load the ELF again before you have reported the problem.
-- **Reporting:** attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. `card.txt` can contain the IDs of playlists you opened. Never share `login.json` or `shelves.json`.
+- **Reporting:** attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. If you have loaded the ELF again since the problem, attach `log.old.txt` and `card.old.txt` instead; they are from the load before. `card.txt` and `card.old.txt` can contain the IDs of playlists you opened. Never share `login.json` or `shelves.json`.
 
 ## How it works
 
