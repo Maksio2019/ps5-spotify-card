@@ -248,9 +248,9 @@
 
   function saveShelves(shelves) {
     if (!session || !session.user) return;
-    /* Spotify sends whole biographies as descriptions. The start is enough here. */
+    /* Spotify sends whole biographies as descriptions. The start is enough here, and so are the first playlists. */
     var small = shelves.map(function (s) {
-      return { id: s.id, name: s.name, items: s.items.map(function (i) {
+      return { id: s.id, name: s.name, items: s.items.slice(0, PLAYLIST_PAGE).map(function (i) {
         return i.description && i.description.length > 200 ? Object.assign({}, i, { description: i.description.slice(0, 200).replace(/[\uD800-\uDBFF]$/, '') + '\u2026' }) : i;
       }) };
     });
@@ -272,16 +272,40 @@
   /* Also keeps a load that is still running from bringing the old content back. */
   function dropCaches() { homeCache = homeLoad = null; savedTried = false; dropPages(); }
 
+  /* Spotify gives at most 50 playlists at a time, and says where the next ones start. A later page that does not
+     load is left out. The limit keeps the menu's list at a sensible length. */
+  var PLAYLIST_PAGE = 50, PLAYLIST_PAGES = 4;
+  function allPages(load) {
+    var all = null, left = PLAYLIST_PAGES;
+    function go(offset) {
+      return load(offset).then(function (page) {
+        if (!page.items) return all;
+        all = (all || []).concat(page.items);
+        return page.next > offset && --left > 0 ? go(page.next) : all;
+      }, function (e) { if (!offset) throw e; log('playlists from', offset + ':', e.message); return all; });
+    }
+    return go(0);
+  }
+  function libraryPage(offset) {
+    return gql(Q_LIBRARY, { offset: offset, limit: PLAYLIST_PAGE, sortOrderId: 'Custom Order', filterIds: ['Playlists'] }).then(function (d) {
+      return { items: itemsFromLibrary(d), next: path(d, 'me.libraryV3.pagingInfo.nextOffset') };
+    });
+  }
+  function webPlaylistPage(offset) {
+    return web('/me/playlists?limit=' + PLAYLIST_PAGE + '&offset=' + offset).then(function (j) {
+      return { items: (j.items || []).map(fromWebPlaylist).filter(Boolean), next: j.next ? offset + PLAYLIST_PAGE : null };
+    });
+  }
+
   function fetchShelves() {
     var zone = 'UTC';
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || zone; } catch (e) {}
-    var library = gql(Q_LIBRARY, { offset: 0, limit: 50, sortOrderId: 'Custom Order', filterIds: ['Playlists'] }).then(itemsFromLibrary)
+    var library = allPages(libraryPage)
       .catch(function (e) { log('library:', e.message); return null; })
       .then(function (items) {
         if (items && items.some(isPlaylist)) return items;
         /* No playlists there: ask the other way, and keep what the library did have, such as Liked Songs. */
-        return web('/me/playlists?limit=50').then(function (j) {
-          var more = (j.items || []).map(fromWebPlaylist).filter(Boolean);
+        return allPages(webPlaylistPage).then(function (more) {
           log('playlists:', more.length, 'from the second request');
           return (items || []).concat(more);
         }).catch(function (e) { log('playlists:', e.message); return items; });
