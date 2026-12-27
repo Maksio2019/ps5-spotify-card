@@ -5,7 +5,7 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 In the next version (not released yet, already in this source):
 
 - **Settings:** the last row on the left. There you can turn on messages for added songs, keep search results for 10 minutes after closing Music, and hide the PlayStation playlists or podcasts.
-- **More in the Options menu:** "Play next" puts a song before the ones you queued earlier, "Clear queue" empties the queue, and a song can be added to your own playlist while that playlist plays. For any other playlist of yours, pick "Add to another playlist" on the song and then "Add ... here" in the Options menu of the playlist.
+- **More in the Options menu:** "Play next" puts a song before the ones you queued earlier, "Clear queue" empties the queue, and a song can be added to your own playlist while that playlist plays. For any other playlist of yours, pick "Add to another playlist" on the song and then "Add ... here" in the Options menu of the playlist. In an open playlist of yours, "Remove from this playlist" takes a song out again.
 - **PlayStation playlists:** "Featured on PlayStation" and "Gaming music" are back.
 - **More to pick from:** all your playlists instead of the first 50, longer rows, and an artist's albums in the search results.
 - **Smart shuffle in the small player:** you can turn it on there too, and mixed-in songs are marked.

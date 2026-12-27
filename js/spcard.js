@@ -1589,8 +1589,9 @@
     var name = listName(list);
     return ReactLib.createElement(Button, { label: name ? 'Add to "' + name + '"' : 'Add to the playlist that plays', testID: id + '-option-add-to-playing-playlist', onPress: function () { addToPlaying(row.uri, list); } });
   }
-  /* Saves in line and puts the next songs back if Spotify mixes them anew, as pressPlus does. */
-  function withQueueKept(list, uri, save) {
+  /* Saves in line and puts the next songs back if Spotify mixes them anew, as pressPlus does. `gone`: the song is taken
+     out, so it is not among them any more, unless it was queued. */
+  function withQueueKept(list, uri, save, gone) {
     var k = null;
     return inLine(function () {
       return settled(8).then(function (p) {
@@ -1598,8 +1599,9 @@
         if (keeping && keeping.now === p.track.uri && sameList(keeping.p, p)) k = keeping;
         else k = keeping = planFrom(p, path((p.prev_tracks || []).slice(-1)[0], 'uri') || '');
         k.run = null;
-        k.sure = k.sure || !k.since;
-        k.added = uri;
+        k.sure = !gone && (k.sure || !k.since);
+        if (gone) k.next = k.next.filter(function (t) { return t.uri !== uri || t.provider === 'queue'; });
+        else k.added = uri;
         startTrail(p);
       }).catch(function () {}).then(save);
     }).then(function () { if (k && keeping === k) keepQueue(k); }, function (e) { if (k && keeping === k) keeping = null; throw e; });
@@ -1642,12 +1644,65 @@
     if (!song || !row || row.serviceName !== 'spotify' || uriType(list) !== 'playlist' || list.indexOf(':37i9dQ') > 0) return null;
     return ReactLib.createElement(Button, { label: 'Add "' + song.name + '" here', testID: 'playlist-list-option-add-here', onPress: function () { addHere(song, list); } });
   }
+  var owners = {};
+  function ownerOf(list) {
+    if (owners[list]) return Promise.resolve(owners[list]);
+    return gql(Q_OWNER, { uris: [list] }).then(function (d) { return owners[list] = path(d, 'lookupEntities.0.typedEntity.data.ownerV2.data.username'); });
+  }
   function addHere(song, list) {
     marked = null;
-    return gql(Q_OWNER, { uris: [list] }).then(function (d) { return path(d, 'lookupEntities.0.typedEntity.data.ownerV2.data.username'); }, function (e) { log('owner:', e.message); }).then(function (owner) {
+    return ownerOf(list).catch(function (e) { log('owner:', e.message); }).then(function (owner) {
       if (owner && session && session.user && owner !== session.user) { tell((listName(list) || 'This playlist') + ' is not your own playlist.'); return; }
       return addToPlaying(song.uri, list);
     });
+  }
+
+  /* ---- "Remove from this playlist", in a playlist that is open in the menu ----
+     Only when Spotify has said that it is the user's own. Not in the player: "Next up" has "Remove from queue". */
+  function removableFrom(row) {
+    var from = String((row && row.context) || ''), list = from.split(MARK)[0];
+    if (!menu || view || !oneSong(row) || uriType(list) !== 'playlist' || from.indexOf(MARK + NEXT) >= 0 || list.indexOf(':37i9dQ') > 0) return Promise.resolve('');
+    return within(ownerOf(list), 700, 'owner').then(function (owner) { return owner && session && owner === session.user ? list : ''; }, function (e) { log('owner:', e.message); return ''; });
+  }
+  function removeEntry(Button, row, list) {
+    return ReactLib.createElement(Button, { label: S.takeOutTitle || 'Remove from this playlist', testID: 'tracklist-option-remove-from-playlist', onPress: function () { removeFrom(row.uri, list); } });
+  }
+  function removeFrom(uri, list) {
+    var name = listName(list) || 'the playlist';
+    note('PRESS remove from playlist:', titleOf(uri));
+    return withQueueKept(list, uri, function () {
+      return gql(M_REMOVE, { uri: uri, constrainedMode: { contextUri: list } }, true).then(function (d) {
+        if (!path(d, 'uncurateItems.responses.0.context.data')) throw new Error('Spotify did not save the change');
+      });
+    }, true).then(function () {
+      if (plus[list + uri]) plus[list + uri].added = false;
+      var left = (listTotals[list] || 0) - 1;
+      dropPages();
+      delete trackOrder[list];
+      delete listTotals[list];
+      showSmart();
+      log('removed from the playlist');
+      if (pref('confirm')) tell('Removed from ' + name + '.');
+      openAgain(list, left);
+    }).catch(function (e) { log('playlist:', e.message); tell('Could not remove the song from ' + name + '.'); });
+  }
+  /* Every row knows its place in the playlist, and those below the song are one too far now: a press would play the
+     wrong song. So the list is closed and opened again, as by hand. `opened`: the playlist opened last. `stale`: one
+     that could not be closed, because the player was opened meanwhile. Back from there closes it. */
+  var opened = null, stale = '';
+  function showsList(v, list) { return !!list && (path(v, 'state.tracklistModel') || []).some(function (x) { return String(x && x.context).split(MARK)[0] === list; }); }
+  function openAgain(list, left) {
+    var v = menu;
+    if (view) { stale = list; return; }
+    if (!v || !showsList(v, list)) return;
+    v.clearTracklistDataSource();
+    setTimeout(function () {
+      try {
+        if (menu !== v || view || v.state.tracklistModel) return;
+        v.focusPlaylists();
+        if (left > 0 && opened && opened.uri === list) opened.again();
+      } catch (e) { log('opening again:', e.message); }
+    }, 100);
   }
 
   /* "Do not show this in smart shuffle", as the X in Spotify's own apps: the player gets the signal "minus" and goes on
@@ -2493,7 +2548,9 @@
       var r = back.apply(this, arguments);
       try {
         var list = v.state.tracklistModel, uri = path(v, 'state.targetContext.contextUri');
-        if (scene === 'player view' && path(e, 'keyEventType') !== 'Repeat' && list && list.length === 1 && oneSong({ serviceName: 'spotify', uri: uri })) {
+        var old = scene === 'player view' && showsList(v, stale);
+        if (scene === 'player view' && path(e, 'keyEventType') !== 'Repeat' && list && (old || (list.length === 1 && oneSong({ serviceName: 'spotify', uri: uri })))) {
+          stale = '';
           v.clearTracklistDataSource();
           setTimeout(function () { try { if (!v.state.tracklistModel) v.focusPlaylists(); } catch (x) { log('focus:', x.message); } }, 100);
         }
@@ -2510,6 +2567,9 @@
           return v.playContextByUri(row.uri, 0, SPOTIFY_SERVICE, Object.assign({}, row, { itemType: row.type, strandType: row.type, pressedTile: true }));
         }
       } catch (e) { log('play tile:', e.message); }
+      var it = this, all = arguments;
+      stale = '';
+      opened = row && { uri: row.uri, again: function () { return open.apply(it, all); } };
       return open.apply(this, arguments);
     };
     var move = v.onShelvesFocusItemChanged;
@@ -2730,8 +2790,8 @@
     proto.createContextMenuItems = function () {
       var list = this, at = null;
       try { at = list.getTrackListDataFromRowIndex(list.focusedIndex); } catch (e) {}
-      return Promise.all([real.apply(list, arguments), at && at.serviceName === 'spotify' && at.id !== 'spcard-shuffle' ? listFor(at) : '']).then(function (r) {
-        var items = r[0], plays = r[1];
+      return Promise.all([real.apply(list, arguments), at && at.serviceName === 'spotify' && at.id !== 'spcard-shuffle' ? listFor(at) : '', removableFrom(at)]).then(function (r) {
+        var items = r[0], plays = r[1], mineToo = r[2];
         try {
           var row = list.getTrackListDataFromRowIndex(list.focusedIndex), type = row && uriType(row.uri);
           if (row && row.serviceName === 'spotify' && row.id !== 'spcard-shuffle' && (type === 'track' || type === 'episode') && items && items[0]) {
@@ -2740,6 +2800,7 @@
             items.splice(1, 0, markEntry(items[0].type, 'tracklist', row, plays));
             if (plays) items.splice(1, 0, addEntry(items[0].type, 'tracklist', row, plays));
             if (String(row.context).indexOf(MARK + NEXT) < 0) items.splice(1, 0, ReactLib.createElement(items[0].type, { label: S.playNextTitle || 'Play next', disabled: row.isPlayable === false, testID: 'tracklist-option-play-next', onPress: function () { playNext(row.uri); } }));
+            if (mineToo && at && row.uri === at.uri) items.push(removeEntry(items[0].type, row, mineToo));
             items = nextItems(row, items[0].type).concat(items);
           }
         } catch (e) { log('options menu:', e.message); }
