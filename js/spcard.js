@@ -40,6 +40,7 @@
   var Q_SAVED = ['savedStatus', 'b5ebeaaa6d4562f43d6a7141310b4a5b79af37899d7945670222c6e8a0d4ed28'];
   var M_SAVE = ['curateItem', '843f3c2e6cbd6081ee9e99c084b8153a8f7b8a599c73bd281ba22912851bc24f'];
   var Q_CURATED = ['isCurated', 'd4bed28970202d46608241d81180101900e7c2b6801af189f0d30f91311c0261'];
+  var Q_OWNER = ['playlistMetadata', '6ed7a4ebdd735b38e0980f4223e9dce7be9b61b840f4c24add2e438529ab4b07'];
   var M_REMOVE = ['uncurateItem', 'b38b9c6780fd6aaac2cb81f5247be4410def61aac8a1042402111127211e3ed0'];
 
   var realFetch = g.fetch;
@@ -1616,10 +1617,37 @@
         dropPages();
         showSmart();
         refreshTwice();
-        log('added to the playlist that plays');
+        log('added to the playlist');
         if (pref('confirm')) tell('Added to ' + name + '.');
       });
     }).catch(function (e) { log('playlist:', e.message); tell('Could not add the song to ' + name + '.'); });
+  }
+
+  /* ---- "Add to another playlist" ----
+     There is no screen to choose one, so the playlists in the card are used: the song is marked in its own Options
+     menu, and then the Options menu of a playlist has an entry that adds it there. */
+  var MARK_TIME = 5 * 60 * 1000, marked = null;
+  function markedSong() { if (marked && Date.now() > marked.until) marked = null; return marked; }
+  function shortTitle(name) { return name.length > 30 ? name.slice(0, 28).replace(/[\uD800-\uDBFF]$/, '') + '\u2026' : name; }
+  function markEntry(Button, id, row, plays) {
+    return ReactLib.createElement(Button, { label: plays ? S.otherListTitle || 'Add to another playlist' : S.anyListTitle || 'Add to a playlist', testID: id + '-option-add-to-other-playlist', onPress: function () {
+      var song = songs[row.uri] || findItem(row.uri);
+      marked = { uri: row.uri, name: shortTitle((song && song.name) || 'the song'), until: Date.now() + MARK_TIME };
+      tell('Now press Options on one of your playlists and pick: Add "' + marked.name + '" here');
+    } });
+  }
+  function hereEntry(Button, row) {
+    var song = markedSong(), list = String((row && row.uri) || '').split(MARK)[0];
+    /* 37i9dQ: made by Spotify, nobody can add to those. */
+    if (!song || !row || row.serviceName !== 'spotify' || uriType(list) !== 'playlist' || list.indexOf(':37i9dQ') > 0) return null;
+    return ReactLib.createElement(Button, { label: 'Add "' + song.name + '" here', testID: 'playlist-list-option-add-here', onPress: function () { addHere(song, list); } });
+  }
+  function addHere(song, list) {
+    marked = null;
+    return gql(Q_OWNER, { uris: [list] }).then(function (d) { return path(d, 'lookupEntities.0.typedEntity.data.ownerV2.data.username'); }, function (e) { log('owner:', e.message); }).then(function (owner) {
+      if (owner && session && session.user && owner !== session.user) { tell((listName(list) || 'This playlist') + ' is not your own playlist.'); return; }
+      return addToPlaying(song.uri, list);
+    });
   }
 
   /* "Do not show this in smart shuffle", as the X in Spotify's own apps: the player gets the signal "minus" and goes on
@@ -2709,6 +2737,7 @@
           if (row && row.serviceName === 'spotify' && row.id !== 'spcard-shuffle' && (type === 'track' || type === 'episode') && items && items[0]) {
             items.unshift(ReactLib.createElement(items[0].type, { label: S.queueTitle || 'Add to queue', disabled: row.isPlayable === false, testID: 'tracklist-option-add-to-queue',
               onPress: function () { addToQueue(row.uri); } }));
+            items.splice(1, 0, markEntry(items[0].type, 'tracklist', row, plays));
             if (plays) items.splice(1, 0, addEntry(items[0].type, 'tracklist', row, plays));
             if (String(row.context).indexOf(MARK + NEXT) < 0) items.splice(1, 0, ReactLib.createElement(items[0].type, { label: S.playNextTitle || 'Play next', disabled: row.isPlayable === false, testID: 'tracklist-option-play-next', onPress: function () { playNext(row.uri); } }));
             items = nextItems(row, items[0].type).concat(items);
@@ -2738,6 +2767,9 @@
           /* Pressing such a tile plays it already, so Sony's "Play Now" goes, as in a list of songs. */
           if (oneSong(row) && items && items[0]) items = items.filter(function (x) { return !(x && x.props && x.props.testID === 'playlist-list-option-play-now'); });
           if (oneSong(row) && items && items[0]) items.unshift(ReactLib.createElement(items[0].type, { label: S.queueTitle || 'Add to queue', testID: 'playlist-list-option-add-to-queue', onPress: function () { addToQueue(row.uri); } }), ReactLib.createElement(items[0].type, { label: S.playNextTitle || 'Play next', testID: 'playlist-list-option-play-next', onPress: function () { playNext(row.uri); } }));
+          var here = items && items[0] && hereEntry(items[0].type, row);
+          if (here) items.unshift(here);
+          if (oneSong(row) && items && items[0]) items.splice(2, 0, markEntry(items[0].type, 'playlist-list', row, plays));
           if (oneSong(row) && items && items[0] && plays) items.splice(2, 0, addEntry(items[0].type, 'playlist-list', row, plays));
         } catch (e) { log('options menu:', e.message); }
         return items;
