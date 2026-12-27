@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,8 @@
 #define DEV      DIR "/dev"
 #define LOGIN    DIR "/login.json"
 #define SHELVES  DIR "/shelves.json"
+#define STOP     DIR "/stop"
+#define RUNNING  DIR "/running"
 #define MAX_FILE 0x80000u
 
 char g_key[33];
@@ -213,5 +216,37 @@ int listen_local(void) {
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     if (bind(s, (struct sockaddr *)&a, sizeof(a)) || listen(s, 16)) { close(s); return -1; }
+    return s;
+}
+
+/* ---- a newer copy takes over ----
+ * RUNNING names the copy that has the port: its process and its build. Copies up to v0.4.0 do not write it,
+ * but all of them stop when the file STOP appears. */
+
+#ifndef STOP_TRIES
+#define STOP_TRIES 100 /* 20 seconds: a copy looks once a second, but not while it waits for the menus to start. */
+#endif
+
+static int same_build_runs(const char *build) {
+    char *b = read_file(RUNNING, NULL), *end = NULL;
+    long pid = b ? strtol(b, &end, 10) : 0;
+    int same = pid > 0 && pid != (long)getpid() && *end == ' ' && !strcmp(end + 1, build) && !kill((pid_t)pid, 0);
+    free(b);
+    return same;
+}
+
+int listen_or_replace(const char *build) {
+    int s = listen_local();
+    if (s < 0) {
+        if (same_build_runs(build)) return -1;
+        int fd = open(STOP, O_WRONLY | O_CREAT, 0600);
+        if (fd >= 0) close(fd);
+        for (int i = 0; s < 0 && i < STOP_TRIES; i++) { usleep(200000); s = listen_local(); }
+        unlink(STOP);
+        if (s < 0) return -2;
+    }
+    char line[128];
+    int n = snprintf(line, sizeof(line), "%ld %s", (long)getpid(), build);
+    if (n > 0 && (size_t)n < sizeof(line)) save_file(RUNNING, line, (size_t)n);
     return s;
 }
