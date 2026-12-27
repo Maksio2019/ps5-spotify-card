@@ -1606,6 +1606,28 @@
     sendChange(song, null);
   }
 
+  /* Takes out all songs that were queued, here or on another device. What the playlist goes on with stays.
+     `song`: the row whose menu it was. */
+  function queuedUris(p) { return ((p && p.next_tracks) || []).filter(function (t) { return t.provider === 'queue'; }).map(function (t) { return t.uri; }); }
+  function clearQueue(song) {
+    note('PRESS clear queue');
+    var v = view, was = own, gone = queuedUris(lastState), at = own ? indexOfSong(own.rows, song) : -1;
+    /* Queued songs come first, so of two equal songs the first one is the queued one. */
+    var list = coming.filter(function (x) { var n = gone.indexOf(x.uri); if (n >= 0) gone.splice(n, 1); return n < 0; });
+    loads++; /* An answer that is still on its way is older than this change. */
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+    queued = [];
+    queuedAt = 0;
+    if (at >= list.length) toTop();
+    if (was && list.length) showList(was.uri, list, was.single); else { own = null; redraw(); }
+    return playerState().then(function (p) {
+      var next = (p.next_tracks || []).filter(function (t) { return t.provider !== 'queue'; });
+      return command({ endpoint: 'set_queue', next_tracks: next, prev_tracks: p.prev_tracks || [], queue_revision: p.queue_revision });
+    }).then(function () { log('queue cleared'); if (view && view === v) refreshNext(1200, true); },
+      function (e) { log('clear queue:', e.message); tell('Could not clear the queue.'); if (view && view === v) refreshNext(0); });
+  }
+
   /* After a single the queued songs are kept here too, in the order of the list. */
   function sortQueued(list) {
     var rest = queued.slice();
@@ -1804,6 +1826,7 @@
     if (!song) return [];
     var items = [ReactLib.createElement(Button, { label: S.removeTitle || 'Remove from queue', testID: 'tracklist-option-remove-from-queue', onPress: function () { removeNext(song); } })];
     if (own.rows.length > 1) items.unshift(ReactLib.createElement(Button, { label: S.moveTitle || 'Move', testID: 'tracklist-option-move', onPress: function () { startMoving(song); } }));
+    if (queuedUris(lastState).length > 1) items.push(ReactLib.createElement(Button, { label: S.clearTitle || 'Clear queue', testID: 'tracklist-option-clear-queue', onPress: function () { clearQueue(song); } }));
     return items;
   }
 

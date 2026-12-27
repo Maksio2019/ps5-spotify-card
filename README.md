@@ -12,7 +12,7 @@ New in v0.4.0:
 New in v0.3.0:
 
 - **Search Spotify:** the first row on the left opens the PS5 keyboard. The results are songs, artists, albums, playlists and podcasts, and the last search stays in the list.
-- **Change what comes next:** press the Options button on a song in "Next up" to move it or remove it from the queue. While moving, up and down carry the song, X places it and Circle cancels.
+- **Change what comes next:** press the Options button on a song in "Next up" to move it, remove it from the queue or clear the whole queue. While moving, up and down carry the song, X places it and Circle cancels.
 - **See the whole queue:** "Next up" shows as many songs as Spotify's server knows, about 80 instead of 15, including songs you queued on your phone or PC.
 
 Since v0.2.0 you can also:
