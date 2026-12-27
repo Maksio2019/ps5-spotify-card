@@ -210,20 +210,22 @@
       artists: (t.artists || []).map(function (a) { return a.name; }), duration: Math.round((t.duration_ms || 0) / 1000), explicit: !!t.explicit, playable: t.is_playable !== false };
   }
 
-  /* Shelves older than HOME_TTL are still shown at once, up to HOME_STALE, while new ones load for the next time. */
-  var HOME_TTL = 5 * 60 * 1000, HOME_STALE = 30 * 60 * 1000, homeCache = null, homeLoad = null;
+  /* Shelves older than HOME_TTL are still shown at once, up to HOME_STALE, while new ones load for the next time.
+     Older ones, up to SAVED_FOR, are only shown when the new ones take longer than HOME_WAIT or do not load at all. */
+  var HOME_TTL = 5 * 60 * 1000, HOME_STALE = 30 * 60 * 1000, HOME_WAIT = 1500, homeCache = null, homeLoad = null;
   var SAVED_FOR = 3 * 24 * 3600 * 1000, savedTried = false;
   var LIBRARY_ID = 'your-playlists';
 
   function loadShelves() {
     var c = homeCache, late = c ? Date.now() - c.expires : 0;
     if (c && c.saved) return Promise.resolve(c.shelves);
-    if (!c || c.user !== (session && session.user) || late >= HOME_STALE) {
+    if (!c || c.user !== (session && session.user) || late >= SAVED_FOR) {
       if (savedTried) return refreshShelves();
       savedTried = true;
       homeCache = null;
       return savedOrNew();
     }
+    if (late >= HOME_STALE) return within(refreshShelves(), HOME_WAIT, 'new shelves').catch(function (e) { log('showing the shelves from before:', e.message); return c.shelves; });
     if (late >= 0) refreshShelves().catch(function (e) { log('refresh:', e.message); });
     return Promise.resolve(c.shelves);
   }
