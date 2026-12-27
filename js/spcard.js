@@ -1401,6 +1401,41 @@
       tell(add ? 'Could not add the song to the playlist.' : 'Could not remove the song from the playlist.');
     }).then(function () { a.busy = false; showSmart(); });
   }
+  /* ---- "Add to <playlist>" in the Options menu, for any song, when a playlist of the user plays ----
+     The request is the one of the + button. Which playlist plays is asked once per song, when a menu is opened. */
+  function listThatPlays() {
+    var known = lastState && (!playing || lastState.track.uri === playing);
+    return (known ? Promise.resolve() : within(playerState(), 800, 'player state').catch(function (e) { log('playlist that plays:', e.message); })).then(function () { return ownList; });
+  }
+  function listName(list) {
+    var name = path(findItem(list), 'name') || '';
+    return name.length > 30 ? name.slice(0, 28).replace(/[\uD800-\uDBFF]$/, '') + '\u2026' : name;
+  }
+  /* No entry in the open playlist itself, whose songs are all in it. The next songs can come from anywhere. */
+  function addsTo(list, row) {
+    var from = String(row.context || '');
+    return !!list && (from.split(MARK)[0] !== list || from.indexOf(MARK + NEXT) >= 0);
+  }
+  function addEntry(Button, id, row, list) {
+    var name = listName(list);
+    return ReactLib.createElement(Button, { label: name ? 'Add to "' + name + '"' : 'Add to the playlist that plays', testID: id + '-option-add-to-playing-playlist', onPress: function () { addToPlaying(row.uri, list); } });
+  }
+  function addToPlaying(uri, list) {
+    var name = listName(list) || 'the playlist';
+    return gql(Q_CURATED, { uris: [uri], contextUri: list }).then(function (d) {
+      if (path(d, 'lookupEntities.0.isCurated')) { tell('Already in ' + name + '.'); return; }
+      return gql(M_SAVE, { uri: uri, constrainedMode: { contextUri: list } }, true).then(function (r) {
+        if (!path(r, 'curateItems.responses.0.context.data')) throw new Error('Spotify did not save the change');
+        if (plus[list + uri]) plus[list + uri].added = true;
+        dropPages();
+        showSmart();
+        refreshTwice();
+        log('added to the playlist that plays');
+        tell('Added to ' + name + '.');
+      });
+    }).catch(function (e) { log('playlist:', e.message); tell('Could not add the song to ' + name + '.'); });
+  }
+
   /* "Do not show this in smart shuffle", as the X in Spotify's own apps: the player gets the signal "minus" and goes on
      to the next song. The next songs are kept as they were. */
   var hiding = false;
@@ -2323,12 +2358,14 @@
     if (typeof real !== 'function' || typeof proto.updateTracklistModel !== 'function' || real.__spcard) return false;
     proto.createContextMenuItems = function () {
       var list = this;
-      return Promise.resolve(real.apply(list, arguments)).then(function (items) {
+      return Promise.all([real.apply(list, arguments), listThatPlays()]).then(function (r) {
+        var items = r[0], plays = r[1];
         try {
           var row = list.getTrackListDataFromRowIndex(list.focusedIndex), type = row && uriType(row.uri);
           if (row && row.serviceName === 'spotify' && row.id !== 'spcard-shuffle' && (type === 'track' || type === 'episode') && items && items[0]) {
             items.unshift(ReactLib.createElement(items[0].type, { label: S.queueTitle || 'Add to queue', disabled: row.isPlayable === false, testID: 'tracklist-option-add-to-queue',
               onPress: function () { addToQueue(row.uri); } }));
+            if (addsTo(plays, row)) items.splice(1, 0, addEntry(items[0].type, 'tracklist', row, plays));
             items = nextItems(row, items[0].type).concat(items);
           }
         } catch (e) { log('options menu:', e.message); }
@@ -2349,11 +2386,13 @@
     var proto = List && List.prototype, real = proto && proto.createContextMenuItems;
     if (typeof real !== 'function' || typeof proto.updatePlaylistModel !== 'function' || real.__spcard) return;
     proto.createContextMenuItems = function (row) {
-      return Promise.resolve(real.apply(this, arguments)).then(function (items) {
+      return Promise.all([real.apply(this, arguments), oneSong(row) ? listThatPlays() : '']).then(function (r) {
+        var items = r[0], plays = r[1];
         try {
           /* Pressing such a tile plays it already, so Sony's "Play Now" goes, as in a list of songs. */
           if (oneSong(row) && items && items[0]) items = items.filter(function (x) { return !(x && x.props && x.props.testID === 'playlist-list-option-play-now'); });
           if (oneSong(row) && items && items[0]) items.unshift(ReactLib.createElement(items[0].type, { label: S.queueTitle || 'Add to queue', testID: 'playlist-list-option-add-to-queue', onPress: function () { addToQueue(row.uri); } }));
+          if (oneSong(row) && items && items[0] && plays) items.splice(1, 0, addEntry(items[0].type, 'playlist-list', row, plays));
         } catch (e) { log('options menu:', e.message); }
         return items;
       });
