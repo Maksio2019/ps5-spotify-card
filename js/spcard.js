@@ -1993,7 +1993,7 @@
         log('search:', items.length, 'results in', Date.now() - started, 'ms');
         asking = '';
         if (!items.length) { bringBack(); rename(); tell('No results for "' + text + '".'); return; }
-        found = { user: session && session.user, text: text, items: items };
+        found = { user: session && session.user, text: text, items: items, left: Date.now() };
         items.forEach(keep);
         showFound();
         rename();
@@ -2021,8 +2021,16 @@
     Promise.resolve().then(function () { return menu.updateShelvesDataSource(menu.state.playlistsSections); }).catch(function (e) { log('search row:', e.message); });
   }
 
-  /* Leaving the music card ends the search: the next opening starts without one. */
-  function endSearch() { searches++; asking = ''; found = null; before = []; }
+  /* Leaving the music card ends a search that is still running. Results stay for KEEP_FOUND, so the card can be closed
+     and opened again without typing the same once more. After that an opening starts without a search. */
+  var KEEP_FOUND = 10 * 60 * 1000;
+  function endSearch(leaving) {
+    searches++;
+    asking = '';
+    before = [];
+    if (found && leaving) found.left = Date.now();
+    if (found && !leaving && Date.now() - found.left > KEEP_FOUND) found = null;
+  }
 
   /* The list is empty from the press on Search until the results are there. Without results the one from before returns. */
   var before = [];
@@ -2143,7 +2151,7 @@
     proto.renderHome.__spcard = true;
     ['componentDidMount', 'componentWillUnmount'].forEach(function (name) {
       var real = proto[name];
-      if (typeof real === 'function') proto[name] = function () { endSearch(); return real.apply(this, arguments); };
+      if (typeof real === 'function') proto[name] = function () { endSearch(name === 'componentWillUnmount'); return real.apply(this, arguments); };
     });
     searchHook = true;
     log('search row added');
