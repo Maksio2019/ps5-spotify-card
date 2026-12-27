@@ -72,4 +72,28 @@ try:
     ok("alive after junk", (p.poll(), ask("GET", "/session", K)[0]), (None, 200))
     ok("second copy refuses to start", subprocess.call([d + "/t"]), 3)
 finally: p.kill()
+p.wait()
+
+# A newer copy takes over. As in main.c, a copy looks for the file "stop" and then ends. "deaf" does not.
+open(d + "/r.c", "w").write("""#include <string.h>
+#include <unistd.h>
+#include "server.h"
+int main(int n,char **a){int s=n>2&&!strcmp(a[2],"old")?listen_local():listen_or_replace(a[1]);if(s<0)return -s;
+while(n>2&&!strcmp(a[2],"deaf")||!exists(DIR "/stop"))usleep(100000);return 0;}""")
+subprocess.check_call(["clang-18", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", "-Wno-logical-op-parentheses", '-DDIR="%s"' % data, "-DPORT=18098", "-DSTOP_TRIES=10", "-I" + here + "/../payload", d + "/r.c", here + "/../payload/server.c", "-lpthread", "-o", d + "/r"])
+def start(*a): q = subprocess.Popen([d + "/r", *a]); time.sleep(0.6); return q
+def running(): return open(data + "/running").read()
+old = start("x", "old"); one = start("one"); two = None
+try:
+    ok("a copy that writes no name is replaced", (old.wait(5), one.poll(), running()), (0, None, "%d one" % one.pid))
+    ok("no request to stop is left", os.path.exists(data + "/stop"), False)
+    ok("the same build is left alone", (subprocess.call([d + "/r", "one"], timeout=5), one.poll()), (1, None))
+    two = start("two", "deaf")
+    ok("another build replaces it", (one.wait(5), two.poll(), running()), (0, None, "%d two" % two.pid))
+    ok("one that does not stop keeps the port", (subprocess.call([d + "/r", "three"], timeout=9), two.poll(), os.path.exists(data + "/stop"), running()), (2, None, False, "%d two" % two.pid))
+    two.kill(); two.wait(); old = start("x", "old"); one = start("two")
+    ok("a name left behind by a dead copy does not count", (old.wait(5), one.poll(), running()), (0, None, "%d two" % one.pid))
+finally:
+    for q in (old, one, two):
+        if q and q.poll() is None: q.kill()
 print("FAILED" if bad else "ALL PASSED"); sys.exit(bad != 0)

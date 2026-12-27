@@ -75,6 +75,8 @@ This project does not include or download Spotify. Skip this step if Spotify 01.
 
 Load the ELF again after each reboot. You do not need the phone again: the card signs in by itself.
 
+To update, load the new ELF. It replaces the one that is running, and the menus reload once.
+
 ## Remove
 
 1. Delete the folder `/data/spotify-card` and reboot without loading the ELF.

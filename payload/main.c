@@ -327,8 +327,8 @@ int main(void) {
     signal(SIGPIPE, SIG_IGN);
     syscall(SYS_thr_set_name, -1, "spotify-card.elf");
     mkdir(DIR, 0755);
-    int s = listen_local();
-    if (s < 0) { toast("Spotify card: already running"); return 0; }
+    int s = listen_or_replace(__DATE__ " " __TIME__);
+    if (s < 0) { toast(s == -1 ? "Spotify card: already running" : "Spotify card: the copy that is running did not stop"); return 0; }
 
     uint8_t rnd[16];
     arc4random_buf(rnd, sizeof(rnd));
