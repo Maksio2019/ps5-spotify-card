@@ -19,7 +19,7 @@ New in v0.3.0:
 Since v0.2.0 you can also:
 
 - **Shuffle a playlist:** the first row of every playlist and of Liked Songs is "Shuffle play". It starts at a random song and turns shuffle on.
-- **Queue a song:** highlight a song or podcast episode, press the Options button and pick "Add to queue". Something has to be playing already, and it does not work while Spotify's DJ plays.
+- **Queue a song:** highlight a song or podcast episode, press the Options button and pick "Add to queue", or "Play next" to put it before the songs you queued earlier. Something has to be playing already, and it does not work while Spotify's DJ plays.
 - **See what comes next:** the list below the player shows the next songs in their real order, queued songs first. Press one to jump straight to it.
 - **Start Spotify's DJ**, if your account has it: open DJ and press "Start DJ".
 

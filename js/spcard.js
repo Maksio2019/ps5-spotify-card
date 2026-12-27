@@ -2441,6 +2441,7 @@
             items.unshift(ReactLib.createElement(items[0].type, { label: S.queueTitle || 'Add to queue', disabled: row.isPlayable === false, testID: 'tracklist-option-add-to-queue',
               onPress: function () { addToQueue(row.uri); } }));
             if (addsTo(plays, row)) items.splice(1, 0, addEntry(items[0].type, 'tracklist', row, plays));
+            if (String(row.context).indexOf(MARK + NEXT) < 0) items.splice(1, 0, ReactLib.createElement(items[0].type, { label: S.playNextTitle || 'Play next', disabled: row.isPlayable === false, testID: 'tracklist-option-play-next', onPress: function () { playNext(row.uri); } }));
             items = nextItems(row, items[0].type).concat(items);
           }
         } catch (e) { log('options menu:', e.message); }
@@ -2466,8 +2467,8 @@
         try {
           /* Pressing such a tile plays it already, so Sony's "Play Now" goes, as in a list of songs. */
           if (oneSong(row) && items && items[0]) items = items.filter(function (x) { return !(x && x.props && x.props.testID === 'playlist-list-option-play-now'); });
-          if (oneSong(row) && items && items[0]) items.unshift(ReactLib.createElement(items[0].type, { label: S.queueTitle || 'Add to queue', testID: 'playlist-list-option-add-to-queue', onPress: function () { addToQueue(row.uri); } }));
-          if (oneSong(row) && items && items[0] && plays) items.splice(1, 0, addEntry(items[0].type, 'playlist-list', row, plays));
+          if (oneSong(row) && items && items[0]) items.unshift(ReactLib.createElement(items[0].type, { label: S.queueTitle || 'Add to queue', testID: 'playlist-list-option-add-to-queue', onPress: function () { addToQueue(row.uri); } }), ReactLib.createElement(items[0].type, { label: S.playNextTitle || 'Play next', testID: 'playlist-list-option-play-next', onPress: function () { playNext(row.uri); } }));
+          if (oneSong(row) && items && items[0] && plays) items.splice(2, 0, addEntry(items[0].type, 'playlist-list', row, plays));
         } catch (e) { log('options menu:', e.message); }
         return items;
       });
@@ -2816,7 +2817,32 @@
   /* A message can have 200 bytes, and a character can need three. */
   function shortName(name) { return name.length > 60 ? name.slice(0, 58).replace(/[\uD800-\uDBFF]$/, '') + '\u2026' : name; }
 
-  /* The same request Spotify's own app sends for "Add to queue". */
+  /* "Play next": added to the queue as always, and then put before the other queued songs, the way a song is moved in
+     "Next up". When that fails it is still in the queue. `had`: how often the song was queued before, because the server
+     needs a moment to learn about the new one. */
+  function playNext(uri) {
+    function queue(p) { return (p.next_tracks || []).filter(function (t) { return t.provider === 'queue'; }); }
+    function times(p) { return queue(p).filter(function (t) { return t.uri === uri; }).length; }
+    function arrived(had, tries) {
+      return pause(0.4 * S.second).then(playerState).then(function (p) {
+        if (times(p) > had) return p;
+        if (tries < 2) throw new Error('the song did not show up in the queue');
+        return arrived(had, tries - 1);
+      });
+    }
+    return playerState().then(times, function () { return 0; }).then(function (had) {
+      return addToQueue(uri).then(function (added) { return added ? arrived(had, 10) : null; });
+    }).then(function (p) {
+      if (!p) return;
+      var next = p.next_tracks.slice(), first = next.indexOf(queue(p)[0]), at = first;
+      next.forEach(function (t, n) { if (t.provider === 'queue' && t.uri === uri) at = n; });
+      if (at === first) { log('plays next already'); return; }
+      next.splice(first, 0, next.splice(at, 1)[0]);
+      return command({ endpoint: 'set_queue', next_tracks: next, prev_tracks: p.prev_tracks || [], queue_revision: p.queue_revision }).then(function () { log('put first in the queue'); refreshTwice(); });
+    }).catch(function (e) { log('play next:', e.message); tell('Could not put the song first. It is at the end of the queue.'); });
+  }
+
+  /* The same request Spotify's own app sends for "Add to queue". Resolves to true when it worked. */
   function addToQueue(uri) {
     var why = 'Could not add to queue. Play something first.';
     keeping = null;
@@ -2829,6 +2855,7 @@
       var song = songs[uri] || findItem(uri);
       log('added to the queue');
       tell('Added to queue' + (song && song.name ? ': ' + shortName(song.name) : '.'));
+      return true;
     }, function (e) { log('queue:', e.message); tell(why); });
   }
 
