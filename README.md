@@ -2,6 +2,16 @@
 
 Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists and recommendations, can start songs and podcast episodes, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
 
+![Spotify playlists in the music card, opened from the music icon in the Control Center](images/playlists.jpg)
+
+| Search | Shuffle play in a playlist |
+| --- | --- |
+| ![Search results for an artist next to the search row](images/search.jpg) | ![A playlist in the music card with Shuffle play as its first row](images/songs.jpg) |
+| **Now playing** | **Next up** |
+| ![The player in the music card with the next song below it](images/player.jpg) | ![The list of the next songs below the player](images/next-up.jpg) |
+| **Options menu in "Next up"** | **Moving a song** |
+| ![The Options menu of a next song with Move, Remove from queue and Add to queue](images/move-menu.jpg) | ![A song being moved up or down in the list of next songs](images/moving.jpg) |
+
 New in v0.6.1:
 
 - **Switching accounts:** when someone else picks the PS5 on their phone, the card shows their playlists the next time you open Music. Before, it kept the old account's playlists for up to an hour.
@@ -40,16 +50,6 @@ Since v0.2.0 you can also:
 - **Queue a song:** highlight a song or podcast episode, press the Options button and pick "Add to queue". Something has to be playing already, and it does not work while Spotify's DJ plays.
 - **See what comes next:** the list below the player shows the next songs in their real order, queued songs first. Press one to jump straight to it.
 - **Start Spotify's DJ**, if your account has it: open DJ and press "Start DJ".
-
-![Spotify playlists in the music card, opened from the music icon in the Control Center](images/playlists.jpg)
-
-| Search | Shuffle play in a playlist |
-| --- | --- |
-| ![Search results for an artist next to the search row](images/search.jpg) | ![A playlist in the music card with Shuffle play as its first row](images/songs.jpg) |
-| **Now playing** | **Next up** |
-| ![The player in the music card with the next song below it](images/player.jpg) | ![The list of the next songs below the player](images/next-up.jpg) |
-| **Options menu in "Next up"** | **Moving a song** |
-| ![The Options menu of a next song with Move, Remove from queue and Add to queue](images/move-menu.jpg) | ![A song being moved up or down in the list of next songs](images/moving.jpg) |
 
 You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen on Spotify"), use [Spotless](https://github.com/Maksio2019/spotless). From v0.1.1 on you do not need np-fake-signin either.
 
