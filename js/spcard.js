@@ -2958,7 +2958,7 @@
     n = /\/connectAccount\/v\d+\/users\/[^\/]+\/partners\/spotify\/(link|token)$/.exec(p);
     if (n) {
       if (method !== 'GET') return Promise.resolve({ status: 403, body: NOT_LINKED });
-      return (n[1] === 'link' ? knownUser() : getSession()).then(function (s) {
+      return sameUser().then(n[1] === 'link' ? knownUser : function () { return getSession(); }).then(function (s) {
         if (!s) return { status: 404, body: NOT_LINKED };
         return { status: 200, body: n[1] === 'token' ? { accessToken: s.token } : { accountId: 'me', partnerAccountId: s.user, partnerId: 'spotify' } };
       });
@@ -2967,14 +2967,14 @@
     if (/\/connectAccount\/v\d+\/countryConfig\/[A-Za-z]{2}$/.test(p) && method === 'GET') return Promise.resolve({ status: 200, body: { partners: ['spotify', 'twitch', 'youtube'] } });
     if (p.indexOf('/api/music/v2/mc/') !== 0) return null;
     /* Asked once for "apple,spotify". Without it every press in the card opens Sony's account linking. */
-    if (/\/mc\/me\/partner\/profile$/.test(p) && method === 'GET') return knownUser().catch(function () { return null; }).then(function (s) {
+    if (/\/mc\/me\/partner\/profile$/.test(p) && method === 'GET') return sameUser().then(knownUser).catch(function () { return null; }).then(function (s) {
       /* The card is about to ask for the shelves. Only with a running player: this must not start one. */
       if (s && s.token) loadShelves().catch(function () {});
       return { status: 200, body: { apple: { partner: 'apple', linked: false }, spotify: { partner: 'spotify', linked: !!s, explicitSettings: false } } };
     });
     var partner = q.partner || q.partnerName || q.partnerId;
     if (partner && partner !== 'spotify') return null;
-    if (/\/mc\/homeCard$/.test(p)) return partner === 'spotify' ? loadShelves().then(function (s) { return { status: 200, body: homeCard(withSearch(s)) }; }) : null;
+    if (/\/mc\/homeCard$/.test(p)) return partner === 'spotify' ? sameUser().then(loadShelves).then(function (s) { return { status: 200, body: homeCard(withSearch(s)) }; }) : null;
     if (/\/mc\/strands\//.test(p)) {
       if (partner !== 'spotify') return null;
       var id = decodeURIComponent(p.split('/').pop());
@@ -3375,14 +3375,38 @@
   function rememberLogin(i) {
     if (savedFor === i.srcId) return;
     savedFor = i.srcId;
-    askPlayer(i.srcId, { func: ASK_LOGIN, args: [] }, function (m, ours) {
+    takeLogin(i).catch(function (e) { savedFor = null; log('remember login:', e.message); });
+  }
+  function takeLogin(i) {
+    return askPlayer(i.srcId, { func: ASK_LOGIN, args: [] }, function (m, ours) {
       if (ours && m.payload === false) throw new Error('already handed out');
       var a = m.eventId === LOGIN_EVENT && m.eventArgs;
       return a && a.canonical_username && a.credentials ? { canonical_username: a.canonical_username, credentials: a.credentials } : undefined;
     }).then(function (l) { return local('/login', JSON.stringify(l)); }).then(function (r) {
       if (!r.ok) throw new Error('not saved');
       log('login remembered, or kept the one that works');
-    }).catch(function (e) { savedFor = null; log('remember login:', e.message); });
+    });
+  }
+
+  /* Somebody else can pick the PS5 on their phone while the player keeps running. The token from before still works, so
+     nothing fails, and the card would go on with the other user's playlists. So each opening looks whether the player has
+     a new login to hand out. The other card may have been given it already, hence the look at the saved one too. */
+  var userCheck = null, checkedAt = 0, switchedTo = '';
+  function sameUser() {
+    if (!session || Date.now() - checkedAt < 2 * S.second) return userCheck || Promise.resolve();
+    checkedAt = Date.now();
+    return userCheck = player().then(function (i) {
+      if (!i) return;
+      return within(takeLogin(i), 700, 'the new login').catch(function () {}).then(savedLogin).then(function (l) {
+        var user = l && l.canonical_username;
+        /* `switchedTo`: should Spotify ever write the two names differently, this happens only once. */
+        if (!user || !session || user === session.user || user === switchedTo) return;
+        switchedTo = user;
+        log('another user has signed in');
+        session = null; dropCaches();
+        return getSession(true);
+      });
+    }).catch(function (e) { log('looking for another user:', e.message); }).then(function () { userCheck = null; });
   }
 
   function pause(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
@@ -3800,7 +3824,7 @@
 
   S.nativeModules = nativeModules;
   S.getSession = getSession;
-  S.forget = function () { session = null; dropCaches(); savedFor = null; gaveUp = 0; };
+  S.forget = function () { session = null; dropCaches(); savedFor = null; gaveUp = 0; userCheck = null; checkedAt = 0; switchedTo = ''; };
   S._test = { gql: gql, traceRows: traceRows, hidden: hidden, blank: function () { return blank; }, watchMusicPage: watchMusicPage, answer: answer, skipping: function () { return working; }, findExport: findExport, loadPrefs: loadPrefs, search: search, noCalm: function () { CALM = GAP = 0; }, playerState: playerState, uriType: uriType, pickImage: pickImage };
   }
 })(globalThis);

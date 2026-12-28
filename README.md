@@ -2,6 +2,10 @@
 
 Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists and recommendations, can start songs and podcast episodes, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
 
+New in v0.6.1:
+
+- **Switching accounts:** when someone else picks the PS5 on their phone, the card shows their playlists the next time you open Music. Before, it kept the old account's playlists for up to an hour.
+
 New in v0.6.0:
 
 - **Firmware 9.xx:** the card should now load there too. Tested by one person on 9.20.
@@ -48,6 +52,8 @@ Since v0.2.0 you can also:
 | ![The Options menu of a next song with Move, Remove from queue and Add to queue](images/move-menu.jpg) | ![A song being moved up or down in the list of next songs](images/moving.jpg) |
 
 You only need the Spotify app **installed** on the PS5. You do not have to open it or sign in to it there: you sign in by picking the PS5 in the Spotify app on your phone. If you also want to use the app itself ("Listen on Spotify"), use [Spotless](https://github.com/Maksio2019/spotless). From v0.1.1 on you do not need np-fake-signin either.
+
+**It works with Spotify Free too, you do not need Premium.** Tested with one Free account: signing in, picking songs and skipping all worked. Spotify had no ads and no limits switched on for that account, so nobody has checked yet how the card behaves during an ad or when you run out of skips.
 
 > **The very first time, it takes a few seconds to show your playlists.** After that the card shows them at once, even after a reboot: it keeps the last ones and loads new ones in the background. Playing a song right after a reboot can still take a few seconds, because Spotify's player has to sign in first.
 
