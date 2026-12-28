@@ -2,6 +2,12 @@
 
 Brings Spotify back to the PS5's own music card (Control Center > Music) on jailbroken consoles that are not signed in to PSN. You get your playlists and recommendations, can start songs and podcast episodes, and see whether shuffle is on and a song is liked. The card itself is Sony's; nothing is redrawn.
 
+New in v0.6.0:
+
+- **Firmware 9.xx:** the card should now load there too. Tested by one person on 9.20.
+- **Playlist control:** a switch in Settings, off at first. With it, the Options menu can add songs and whole albums to your own playlists, and remove songs from them. Adding a song to the playlist that plays, new in v0.5.0, is part of this switch now.
+- **Shorter Options menus:** entries that would do nothing are gone.
+
 New in v0.5.0:
 
 - **Settings:** the last row on the left. There you can turn on messages for added songs, keep search results for 10 minutes after closing Music, and hide the PlayStation playlists or podcasts.
@@ -45,7 +51,7 @@ You only need the Spotify app **installed** on the PS5. You do not have to open 
 
 > **The very first time, it takes a few seconds to show your playlists.** After that the card shows them at once, even after a reboot: it keeps the last ones and loads new ones in the background. Playing a song right after a reboot can still take a few seconds, because Spotify's player has to sign in first.
 
-> **Tested on one console:** firmware 13.60 with Spotify 01.020.000. Other versions may work, but nobody has tried them.
+> **Tested on:** firmware 13.60 with Spotify 01.020.000, and by one person on firmware 9.20 with Spotify 1.007.000 (an earlier test build). Other versions may work, but nobody has tried them. On 9.xx the green smart shuffle mark beside the cover is missing.
 
 ## Before you use it
 
@@ -60,7 +66,7 @@ You need a PS5 with a working jailbreak, an ELF loader and a package installer.
 
 ### 1. Get the Spotify app
 
-This project does not include or download Spotify. Skip this step if Spotify 01.020.000 is already installed.
+This project does not include or download Spotify. Skip this step if Spotify 01.020.000 is already installed. On firmware 9.20, version 01.007.000 is the one that was tested.
 
 1. Download **PPSA05688 version 01.020.000** from PROSPEROPatches or another source. Put every file for that version in one new folder, keep the original filenames and do not mix versions.
 2. The download comes in pieces that have to be merged into one package. Use the merge tool from Spotless (needs Python 3.9 or later, run it in a terminal):
@@ -84,7 +90,7 @@ This project does not include or download Spotify. Skip this step if Spotify 01.
 
 Load the ELF again after each reboot. You do not need the phone again: the card signs in by itself.
 
-To update, load the new ELF. It replaces the one that is running, and the menus reload once.
+To update, load the new ELF. It replaces the one that is running, and the menus reload once. Wait until your playlists open before you load another one.
 
 ## Remove
 
