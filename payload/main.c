@@ -117,6 +117,9 @@ static int wr(pid_t pid, uintptr_t a, const void *s, size_t l) {
 static const uint16_t SIG_EVAL[] = {0x55,0x48,0x89,0xe5,0x41,0x56,0x53,0x48,0x83,0xec,0x20,0x4c,0x8b,0x35,X,X,X,X,0x48,0x89,0xfb,0x49,0x89,0xc8,0xc5,0xf8,0x57,0xc0};
 static const uint16_t SIG_PREP[] = {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xec,0x48,0x4c,0x8b,0x25,X,X,X,X,0xc5,0xf8,0x57,0xc0,0x49,0x89,0xce};
 static const uint16_t SIG_EPREP[] = {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xec,0xa8,0x01,0x00,0x00,0x48,0x8b,0x05,X,X,X,X,0x49,0x89,0xf6};
+/* The same two on 9.60, where they were compiled differently. The first pattern fits both. */
+static const uint16_t SIG_PREP_960[] = {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x54,0x53,0x48,0x83,0xec,0x50,0x4c,0x8b,0x25,X,X,X,X,0x49,0x89,0xd6,0x49,0x89,0xf7,0x48,0x89,0xfb,0xc5,0xf8,0x57,0xc0};
+static const uint16_t SIG_EPREP_960[] = {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xec,0xa8,0x01,0x00,0x00,0x48,0x8b,0x05,X,X,X,X,0x48,0x89,0xbd,0x38,0xfe,0xff,0xff};
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
 static intptr_t find_sig(const uint8_t *b, size_t n, const uint16_t *s, size_t l) {
@@ -143,14 +146,16 @@ static int has_sig(pid_t pid, uintptr_t a, const uint16_t *s, size_t l) {
     uint8_t b[64];
     return l <= sizeof(b) && !rd(pid, a, b, l) && matches(b, s, l);
 }
+#define HAS(pid, a, s) has_sig(pid, a, s, COUNT(s))
+#define FIND(b, n, s) find_sig(b, n, s, COUNT(s))
 
 /* 1 when the slot found earlier is right for this process too. */
 static int slot_valid(pid_t pid, uintptr_t base) {
     uint64_t pair[2] = {base + g_found.pr, base + g_found.ep}, seen[2];
     return g_found.slot && !rd(pid, base + g_found.slot + 8, seen, 16) && !memcmp(seen, pair, 16) &&
-           has_sig(pid, base + g_found.ev, SIG_EVAL, COUNT(SIG_EVAL)) &&
-           has_sig(pid, base + g_found.pr, SIG_PREP, COUNT(SIG_PREP)) &&
-           has_sig(pid, base + g_found.ep, SIG_EPREP, COUNT(SIG_EPREP));
+           HAS(pid, base + g_found.ev, SIG_EVAL) &&
+           (HAS(pid, base + g_found.pr, SIG_PREP) || HAS(pid, base + g_found.pr, SIG_PREP_960)) &&
+           (HAS(pid, base + g_found.ep, SIG_EPREP) || HAS(pid, base + g_found.ep, SIG_EPREP_960));
 }
 
 /* The first search is slow: each protection query walks the memory map of the process from its
@@ -169,18 +174,25 @@ static uintptr_t find_slot(pid_t pid, uintptr_t base) {
     if (!m) return 0;
     for (size_t o = 0; o < n; o += 0x40000u)
         if (rd(pid, base + o, m + o, n - o < 0x40000u ? n - o : 0x40000u)) { say("cannot read libhermes"); free(m); return 0; }
-    intptr_t ev = find_sig(m, tn, SIG_EVAL, COUNT(SIG_EVAL));
-    intptr_t pr = find_sig(m, tn, SIG_PREP, COUNT(SIG_PREP));
-    intptr_t ep = find_sig(m, tn, SIG_EPREP, COUNT(SIG_EPREP));
+    intptr_t ev = FIND(m, tn, SIG_EVAL), pr = FIND(m, tn, SIG_PREP), ep = FIND(m, tn, SIG_EPREP);
+    if (pr < 0 && ep < 0) { pr = FIND(m, tn, SIG_PREP_960); ep = FIND(m, tn, SIG_EPREP_960); }
     uintptr_t slot = 0;
+    int hits = 0;
     if (ev >= 0 && pr >= 0 && ep >= 0) {
         uint64_t pair[2] = {base + (uintptr_t)pr, base + (uintptr_t)ep};
-        int hits = 0;
         for (size_t i = tn + 8; i + 16 <= n; i += 8)
             if (!memcmp(m + i, pair, 16)) { slot = base + i - 8; hits++; }
         if (hits != 1) slot = 0;
     }
-    if (!slot) say("evaluateJavaScript not found (%ld %ld %ld)", (long)ev, (long)pr, (long)ep);
+    if (!slot) {
+        say("evaluateJavaScript not found (%ld %ld %ld), %d tables, code %zx of %zx", (long)ev, (long)pr, (long)ep, hits, tn, n);
+        /* What stands beside its address helps to add another firmware. */
+        uint64_t at = base + (uintptr_t)ev, beside[3];
+        for (size_t i = tn; ev >= 0 && i + 24 <= n; i += 8) {
+            memcpy(beside, m + i, 24);
+            if (beside[0] == at) say("its address is at %zx, followed by %lx %lx", i, (unsigned long)(beside[1] - base), (unsigned long)(beside[2] - base));
+        }
+    }
     else {
         g_found.ev = (uintptr_t)ev; g_found.pr = (uintptr_t)pr; g_found.ep = (uintptr_t)ep;
         g_found.slot = slot - base;
@@ -261,7 +273,7 @@ static int install_attached(struct remote *t, uintptr_t gadget, const char *js, 
         .ctrl = {0, 0x40000000, 0x40000000},
         .script = {cave + offsetof(struct cave_ctx, buf_vtable), n, script},
         .script_holder = {cave + offsetof(struct cave_ctx, script), cave + offsetof(struct cave_ctx, ctrl)},
-        .url = {6 << 1, 's', 'p', 'c', 'a', 'r', 'd'},
+        .url = {.text = "spcard", .ptr = cave + offsetof(struct cave_ctx, url), .size = 6, .cap_or_size = 6, .cap = 0x1f},
     };
     memcpy(&c.magic, "SPCARD01", 8);
     memcpy(img, &c, sizeof(c));

@@ -60,7 +60,7 @@ void *sp_hook_eval(void *sret, void *rt, const void *holder, const void *url) {
             if (p && is_hbc(p) && has_music_card(p, n)) {
                 uint8_t ignored[64];
                 g_ctx.injected++;
-                orig(ignored, rt, (const void *)&g_ctx.script_holder, (const void *)g_ctx.url);
+                orig(ignored, rt, (const void *)&g_ctx.script_holder, (const void *)&g_ctx.url);
             }
         }
     }
