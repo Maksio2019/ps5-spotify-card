@@ -74,7 +74,7 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 
 | Status | Firmware | Spotify app |
 | --- | --- | --- |
-| **Confirmed** | 9.20, 9.60, 13.60, 14.42 | 01.007.000 on 9.xx, 01.020.000 on 13.60, 01.017.000 on 14.42 |
+| **Confirmed** | 9.20, 9.60, 13.60, 14.42 | 01.007.000 on 9.xx, 01.020.000 on 13.60, 01.017.000 and 01.021.000 on 14.42 |
 | **Should work** | Everything else from 9.20 to 14.42 | The latest one for your firmware, 01.007.000 below 10.20 |
 | **Not tried yet** | Below 9.20 | 01.007.000 from 7.40 on, the PS4 version (CUSA01780) below that |
 
