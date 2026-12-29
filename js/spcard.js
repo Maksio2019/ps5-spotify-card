@@ -19,7 +19,7 @@
 
   function install(g) {
 
-  var LOCAL = 'http://127.0.0.1:8098';
+  var LOCAL = 'http://127.0.0.1:8947'; /* PORT in payload/server.h */
   var FAKE_PSN = 'spcard-no-psn';
   var GQL = 'https://api-partner.spotify.com/pathfinder/v1/query';
   var WEB = 'https://api.spotify.com/v1';
@@ -986,6 +986,7 @@
     var before = playing, isQueued = queued.some(function (x) { return x.uri === data.srcUri; }) || queuedUris(lastState).indexOf(data.srcUri) >= 0;
     playing = data.srcUri;
     songStarts++;
+    learnSongs([playing || '']);
     if (endsHere(playing, before, isQueued)) stopAtEnd(data);
     startedAt = Date.now();
     moved(playing);
@@ -1046,6 +1047,7 @@
     var back = v.onHandleBack;
     if (typeof back === 'function') v.onHandleBack = function () {
       if (moving && view === v) { endMoving(false); return true; }
+      if (view === v && path(arguments[0], 'keyEventType') !== 'Repeat') { backAt = Date.now(); freePane(true); }
       var r = back.apply(this, arguments);
       if (r !== false && view === v) { stop(); view = null; leaving = v; }
       return r;
@@ -1079,7 +1081,7 @@
     };
     proto.componentDidMount.__spcard = true;
     proto.componentWillUnmount = function () {
-      if (view === this) { stop(); view = own = null; }
+      if (view === this) { stop(); view = own = null; freePane(); }
       if (leaving === this) { leaving = null; if (!view && !openTimer && !waiting) own = null; }
       if (gone) return gone.apply(this, arguments);
     };
@@ -1091,15 +1093,65 @@
 
   function toTop() { try { if (view) view.focusPlayer(); } catch (e) { log('player screen:', e.message); } }
 
+  /* Opening the player from the mini player loads its list into the menu first, where it was to be seen until the player
+     came up, and again after it was closed. The right side stays as it was drawn last, and what the menu had open before
+     is put back when the player closes. */
+  var pane = { page: null, drawn: null, before: null, kept: null, n: 0 }, OPEN_LIST = ['tracklistModel', 'tracklistSrcInfo', 'tracklistPage', 'tracklistTrackCount', 'targetContext'];
+  function holdPane(page, uri) {
+    var n = ++pane.n, st = page.state;
+    /* The list that plays is open already: there is nothing to hide and nothing to put back. */
+    pane.kept = null;
+    if (!pane.before && st.tracklistModel && uri && path(st, 'targetContext.contextUri') === uri) return function () {};
+    if (pane.page === page && pane.drawn && !pane.before) {
+      pane.before = {};
+      OPEN_LIST.forEach(function (k) { pane.before[k] = page.state[k]; });
+    }
+    return function () { setTimeout(function () { if (n === pane.n && !view) freePane(); }, 3 * S.second); }; /* The player did not come. */
+  }
+  /* Sony's Back gives the focus to the list if there is one, else to the tiles, so this has to run before it. Inside a
+     key press the state only changes afterwards, so the focus is set once more for the tiles when it has.
+     A list that comes back stays as it was drawn for another second: drawing it makes its rows anew, and without rows
+     the focus lands around the whole list or on the mini player. */
+  function freePane(back) {
+    var page = pane.page, before = pane.before, kept;
+    if (!before) return;
+    pane.before = null;
+    try {
+      if (back && before.tracklistModel && page.state.tracklistModel) {
+        kept = pane.kept = [before.tracklistModel, page.state.tracklistModel];
+        setTimeout(function () { if (pane.kept === kept) { pane.kept = null; page.setState({}); } }, S.second);
+        return page.setScreenState(before);
+      }
+      page.setScreenState(before);
+      if (before.tracklistModel && typeof page.refreshLists === 'function') page.refreshLists();
+      page.setState({}, function () { if (back && !view) page[before.tracklistModel ? 'focusTracklist' : 'focusPlaylists'](); });
+    } catch (e) { log('menu:', e.message); }
+  }
+  /* For the log: whether the focus reached a row of the list after Back. */
+  var backAt = 0;
+  function watchRows(list) {
+    if (!list.props || list.props.testID !== 'tracklist') return;
+    ['onFocus', 'onFocusItemChanged'].forEach(function (name) {
+      var real = list[name];
+      if (typeof real !== 'function' || real.__spcard) return;
+      list[name] = function (e) {
+        if (Date.now() - backAt < 1500) log('after Back:', name, (e && e.itemIndex !== undefined ? 'row ' + e.itemIndex : ''), (Date.now() - backAt) + ' ms');
+        return real.apply(this, arguments);
+      };
+      list[name].__spcard = true;
+    });
+  }
+
   /* The music page, which opens the player. */
   function hookPage(proto) {
     var build = proto && proto.buildTracklistForPlayer, show = proto && proto.showFullPlayerViaContext;
     if (typeof build !== 'function' || typeof show !== 'function' || build.__spcard) return;
     proto.buildTracklistForPlayer = function (what) {
-      var r = build.apply(this, arguments);
       /* Opening the player from the mini player waits for this; only that call has a picture. */
-      if (view || !what || what.serviceType !== SPOTIFY_SERVICE || !('image_url' in what)) return r;
-      return Promise.all([r, loadNow()]).then(function (v) { return v[0]; });
+      if (view || !what || what.serviceType !== SPOTIFY_SERVICE || !('image_url' in what)) return build.apply(this, arguments);
+      var opened = holdPane(this, what.uri), both = Promise.all([build.apply(this, arguments), loadNow()]).then(function (v) { return v[0]; });
+      both.then(opened, opened);
+      return both;
     };
     proto.buildTracklistForPlayer.__spcard = true;
     proto.showFullPlayerViaContext = function (context, service) {
@@ -1127,12 +1179,14 @@
     };
     /* The player needs the list of a single song, but the menu behind it must not show it: it flashed up
        before the player opened. The tiles stay instead. */
-    var pane = proto.renderRightPane ? 'renderRightPane' : 'renderCenterPane', right = proto[pane]; /* its name on 9.60 */
-    if (typeof right === 'function' && typeof proto.renderPlaylists === 'function') proto[pane] = function () {
+    var name = proto.renderRightPane ? 'renderRightPane' : 'renderCenterPane', right = proto[name]; /* its name on 9.60 */
+    if (typeof right === 'function' && typeof proto.renderPlaylists === 'function') proto[name] = function () {
       var st = this.state || {}, t = st.targetContext, list = st.tracklistModel;
+      if ((pane.before || (pane.kept && list && pane.kept.indexOf(list) >= 0)) && pane.page === this && !st.errorState) return pane.drawn;
+      pane.page = this;
       if (list && list.length <= 1 && !st.errorState && st.shelvesDataSource && t && t.contextServiceType === SPOTIFY_SERVICE &&
-        oneSong({ serviceName: 'spotify', uri: t.contextUri })) return this.renderPlaylists();
-      return right.apply(this, arguments);
+        oneSong({ serviceName: 'spotify', uri: t.contextUri })) return pane.drawn = this.renderPlaylists();
+      return pane.drawn = right.apply(this, arguments);
     };
     S._test.page = proto;
     log('player list shows the next songs');
@@ -1178,6 +1232,7 @@
   function noteState(p) {
     lastState = p;
     seeSongs(p);
+    learnSongs([p.track].concat((p.next_tracks || []).slice(0, LEARN_NEXT), (p.prev_tracks || []).slice(-2)).map(function (t) { return (t && t.uri) || ''; }));
     var mode = path(p, 'options.modes.context_enhancement'), on = mode === SMART && path(p, 'options.shuffling_context') === true;
     var no = path(p, 'restrictions.disallow_setting_modes.context_enhancement.values.' + SMART + '.reasons') || [];
     var can = on || (!!path(p, 'options.modes') && !no.length), late = Date.now() < smart.until && on !== smart.on, was = smart.on + ' ' + smart.can;
@@ -2510,6 +2565,19 @@
     return asked[uri];
   }
 
+  /* The player names only the first artist of a song. Sony's page gets the others a moment after the song has changed,
+     so they jumped in late. Songs that are likely to come up are therefore looked up beforehand (see fillInfo).
+     One that was not known in time (`firstOnly`) keeps the name it came with until it is reported again. */
+  var LEARN_NEXT = 10, learnedAt = {}, firstOnly = '';
+  function learnSongs(uris) {
+    var now = Date.now();
+    uris = uris.filter(function (uri, n) { return uriType(uri) === 'track' && !songs[uri] && uris.indexOf(uri) === n && !(now - learnedAt[uri] < 60 * S.second); });
+    if (!session || !uris.length) return;
+    if (Object.keys(learnedAt).length > 1000) learnedAt = {};
+    uris.forEach(function (uri) { learnedAt[uri] = now; });
+    within(askSongs(uris), 5000, 'songs that come up').catch(function (e) { log('songs that come up:', e.message); });
+  }
+
   /* Puts the artists under the songs among the tiles, and the show under the episodes. Without an answer they stay as they are. */
   function addArtists(shelves) {
     var tiles = {}, started = Date.now();
@@ -2529,7 +2597,7 @@
       return wholeSong(uri).then(function (song) {
         song = song || { uri: uri, type: kind };
         var one = Object.assign(card(song), { partnerName: 'spotify' });
-        if (!(song.artists || []).length) delete one.metadata.artists;
+        if (!(song.artists || []).length || (!opened && uri === firstOnly)) delete one.metadata.artists;
         /* Shelves can hold single songs. Sony's card opens those as a list too. */
         if (opened) {
           one.total = one.songCount = 1;
@@ -3121,7 +3189,7 @@
     var source = proto.updateTracklistModel;
     proto.updateTracklistModel = function (rows) { return source.call(this, own && rows === own.rows ? own.given : rows); };
     var draw = proto.render;
-    proto.render = function () { albumRows(this); catchKeys(this); return hidden(this) ? null : draw.apply(this, arguments); };
+    proto.render = function () { albumRows(this); catchKeys(this); watchRows(this); return hidden(this) ? null : draw.apply(this, arguments); };
     log('queue entry added to the song list');
     return true;
   }
@@ -3196,10 +3264,11 @@
 
   /* DJ talks between songs. The player reports those clips ("Welcome" by "DJ X") without a cover,
      so they get the one of the DJ playlist. */
-  function fillDj(i) {
-    /* For an episode the player names the publisher instead of the show. */
-    var part = i && uriType(i.srcUri) === 'episode' && songs[i.srcUri];
+  function fillInfo(i) {
+    /* For an episode the player names the publisher instead of the show, and for a song only the first artist. */
+    var kind = i && uriType(i.srcUri), part = (kind === 'episode' || kind === 'track') && songs[i.srcUri];
     if (part && part.artists.length && 'artistName' in i) i = Object.assign({}, i, { artistName: part.artists.join(', ') });
+    else if (kind === 'track' && i.artistName) firstOnly = i.srcUri;
     if (!i || i.contextUri !== DJ || i.coverArtUri) return i;
     var dj = findItem(DJ);
     return dj && dj.image ? Object.assign({}, i, { coverArtUri: dj.image }) : i;
@@ -3210,7 +3279,7 @@
     var proto = x && x.BasePlayer && x.BasePlayer.prototype, real = proto && proto.emit;
     if (typeof real !== 'function' || real.__spcard) return;
     proto.emit = function (name, data) { 
-      var r = real.call(this, name, fillDj(data));
+      var r = real.call(this, name, fillInfo(data));
       if (data && data.serviceType === SPOTIFY_SERVICE) speaker = this;
       try { onPlayerEvent(name, data); } catch (e) { log('next songs:', e.message); }
       return r;
@@ -3221,7 +3290,7 @@
   function fillPlayInfo(media) {
     var real = media && media.GetCurrentPlayInfo;
     if (typeof real !== 'function' || real.__spcard) return;
-    function filled() { return Promise.resolve(real.apply(media, arguments)).then(fillDj); }
+    function filled() { return Promise.resolve(real.apply(media, arguments)).then(fillInfo); }
     filled.__spcard = true;
     try { media.GetCurrentPlayInfo = filled; } catch (e) {}
   }

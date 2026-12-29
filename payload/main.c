@@ -373,6 +373,7 @@ int main(void) {
         /* Once a second. Looking more often after a restart made the menus crash (2 of 2 loads on 13.60). */
         if (tick % 5) continue;
         if (exists(DIR "/stop")) { say("stopped on request"); toast("Spotify card: stopped"); return 0; }
+        if (other_copy_took_over()) { say("another copy was loaded"); return 0; }
         pid_t now = find_pid("SceShellUI");
         if (now <= 0 || now == pid) continue;
         int planned = shellui_coord_was_intentional(pid);

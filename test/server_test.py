@@ -9,7 +9,7 @@ open(d + "/t.c", "w").write("""#include <string.h>
 #include "server.h"
 static void show(const char *m){FILE *f=fopen(DIR "/toast.txt","w");if(f){fputs(m,f);fclose(f);}}
 int main(void){g_toast=show;strcpy(g_key,"%s");int s=listen_local();if(s<0)return 3;server_thread((void*)(intptr_t)s);}""" % key)
-subprocess.check_call(["clang-18", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", '-DDIR="%s"' % data, "-DPORT=18098", "-I" + here + "/../payload", d + "/t.c", here + "/../payload/server.c", "-lpthread", "-o", d + "/t"])
+subprocess.check_call(["clang-18", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", '-DDIR="%s"' % data, "-DPORT=18098", "-DOLD_PORT=18097", "-I" + here + "/../payload", d + "/t.c", here + "/../payload/server.c", "-lpthread", "-o", d + "/t"])
 open(data + "/session.json", "w").write('{"token":"secret"}')
 p = subprocess.Popen([d + "/t"]); time.sleep(0.5)
 bad = 0
@@ -84,8 +84,17 @@ open(d + "/r.c", "w").write("""#include <string.h>
 #include <unistd.h>
 #include "server.h"
 int main(int n,char **a){int s=n>2&&!strcmp(a[2],"old")?listen_local():listen_or_replace(a[1]);if(s<0)return -s;
-while(n>2&&!strcmp(a[2],"deaf")||!exists(DIR "/stop"))usleep(100000);return 0;}""")
-subprocess.check_call(["clang-18", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", "-Wno-logical-op-parentheses", '-DDIR="%s"' % data, "-DPORT=18098", "-DSTOP_TRIES=10", "-I" + here + "/../payload", d + "/r.c", here + "/../payload/server.c", "-lpthread", "-o", d + "/r"])
+while(n>2&&!strcmp(a[2],"deaf")||!exists(DIR "/stop")){if(other_copy_took_over())return 7;usleep(100000);}return 0;}""")
+open(d + "/old.c", "w").write("""#include <stdint.h>
+#include <string.h>
+#include <pthread.h>
+#include <unistd.h>
+#include "server.h"
+int main(int n,char **a){pthread_t t;int s=listen_or_replace(a[1]);if(s<0)return -s;strcpy(g_key,"k");pthread_create(&t,0,server_thread,(void*)(intptr_t)s);
+while(n>2||!exists(DIR "/stop"))usleep(100000);return 0;}""")
+subprocess.check_call(["clang-18", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", "-Wno-logical-op-parentheses", '-DDIR="%s"' % data, "-DPORT=18098", "-DOLD_PORT=18097", "-DSTOP_TRIES=10", "-I" + here + "/../payload", d + "/r.c", here + "/../payload/server.c", "-lpthread", "-o", d + "/r"])
+# A copy up to v0.6.1: the same code on the old port, where it knows nothing of another one.
+subprocess.check_call(["clang-18", "-g", "-w", '-DDIR="%s"' % data, "-DPORT=18097", "-DOLD_PORT=18096", "-I" + here + "/../payload", d + "/old.c", here + "/../payload/server.c", "-lpthread", "-o", d + "/old"])
 def start(*a): q = subprocess.Popen([d + "/r", *a]); time.sleep(0.6); return q
 def running(): return open(data + "/running").read()
 old = start("x", "old"); one = start("one"); two = None
@@ -98,7 +107,33 @@ try:
     ok("one that does not stop keeps the port", (subprocess.call([d + "/r", "three"], timeout=9), two.poll(), os.path.exists(data + "/stop"), running()), (2, None, False, "%d two" % two.pid))
     two.kill(); two.wait(); old = start("x", "old"); one = start("two")
     ok("a name left behind by a dead copy does not count", (old.wait(5), one.poll(), running()), (0, None, "%d two" % one.pid))
+    one.kill(); one.wait()
+
+    # The port changed after v0.6.1, so the two do not meet there.
+    def start_old(*a): q = subprocess.Popen([d + "/old", *a]); time.sleep(0.6); return q
+    old = start_old("v0.6.1"); one = start("one")
+    ok("a copy on the old port is replaced", (old.wait(5), one.poll(), running(), os.path.exists(data + "/stop")), (0, None, "%d one" % one.pid, False))
+    old = start_old("v0.6.1")
+    ok("an old copy loaded later takes over", (one.wait(5), old.poll()), (7, None))
+    old.kill(); old.wait(); old = start_old("v0.6.1", "deaf")
+    ok("one on the old port that does not stop", (subprocess.call([d + "/r", "one"], timeout=20), old.poll(), os.path.exists(data + "/stop")), (2, None, False))
+    old.kill(); old.wait()
+    # WelcomeHub on the old port, on all addresses as it does.
+    import http.server, threading
+    class Hub(http.server.BaseHTTPRequestHandler):
+        code = 200
+        def do_GET(self): self.send_response(Hub.code); self.end_headers(); self.wfile.write(b"hub")
+        def log_message(self, *a): pass
+    hub = http.server.ThreadingHTTPServer(("0.0.0.0", 18097), Hub); threading.Thread(target=hub.serve_forever, daemon=True).start()
+    for Hub.code in (200, 403):
+        t = time.time(); one = start("one")
+        ok("WelcomeHub there is left alone, answer %d" % Hub.code, (one.poll(), running(), os.path.exists(data + "/stop")), (None, "%d one" % one.pid, False))
+        one.kill(); one.wait()
+    hub.shutdown(); hub.server_close()
 finally:
     for q in (old, one, two):
         if q and q.poll() is None: q.kill()
+import re
+number = lambda f, x: re.search(x, open(here + "/../" + f).read()).group(1)
+ok("script and payload use the same port", number("js/spcard.js", r"LOCAL = 'http://127\.0\.0\.1:(\d+)'"), number("payload/server.h", r"#define PORT (\d+)"))
 print("FAILED" if bad else "ALL PASSED"); sys.exit(bad != 0)

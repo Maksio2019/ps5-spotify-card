@@ -72,7 +72,7 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 | Firmware | Spotify app | Status |
 | --- | --- | --- |
 | **13.60** | 01.020.000 | Works |
-| **9.20** | 01.007.000 | Works for one person, with an earlier test build. The green smart shuffle mark beside the cover is missing on 9.xx |
+| **9.20** | 01.007.000 | Works, tested by one person with the test build before v0.6.0. The green mark next to the cover, for a playing song that smart shuffle mixed in, is missing on 9.xx |
 
 Other versions may work, but nobody has tried them.
 
@@ -192,12 +192,18 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 
 ## Changelog
 
-### v0.6.1
+### v0.6.2
 
-- **Switching accounts:** when someone else picks the PS5 on their phone, the card shows their playlists the next time you open Music. Before, it kept the old account's playlists for up to an hour.
+- **Own port:** the card no longer blocks the port of [WelcomeHub](https://github.com/geodox/ps5-wh-widgets). Its widgets don't load together with the card yet.
+- **All artists of a song** show up right away, instead of the first one now and the rest a moment later.
+- **Opening the player from the small player** no longer shows the playlist on the right for a moment, and Circle brings back what was open before.
 
 <details>
 <summary><b>Older versions</b></summary>
+
+### v0.6.1
+
+- **Switching accounts:** when someone else picks the PS5 on their phone, the card shows their playlists the next time you open Music. Before, it kept the old account's playlists for up to an hour.
 
 ### v0.6.0
 

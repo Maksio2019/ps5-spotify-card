@@ -243,6 +243,45 @@ static int same_build_runs(const char *build) {
     return same;
 }
 
+/* Copies up to v0.6.1 have another port, so both could run at once. WelcomeHub can be at that port too. Only our copies
+ * answer "HTTP/1.1 403 X" when the key is missing. */
+static int old_copy_runs(void) {
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) return 0;
+    struct timeval tv = {4, 0};
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(OLD_PORT), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    static const char ask[] = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", ours[] = "HTTP/1.1 403 X\r\n";
+    char got[sizeof(ours)] = {0};
+    size_t n = 0;
+    if (!connect(s, (struct sockaddr *)&a, sizeof(a)) && send(s, ask, sizeof(ask) - 1, MSG_NOSIGNAL) == (ssize_t)sizeof(ask) - 1)
+        while (n < sizeof(ours) - 1) {
+            ssize_t r = recv(s, got + n, sizeof(ours) - 1 - n, 0);
+            if (r <= 0) break;
+            n += (size_t)r;
+        }
+    close(s);
+    return !strcmp(got, ours);
+}
+
+static int stop_old_copy(void) {
+    if (!old_copy_runs()) return 1;
+    int fd = open(STOP, O_WRONLY | O_CREAT, 0600), gone = 0;
+    if (fd >= 0) close(fd);
+    for (int i = 0; !gone && i < STOP_TRIES; i++) { usleep(200000); gone = !old_copy_runs(); }
+    unlink(STOP);
+    return gone;
+}
+
+/* The other way round: an older version finds its own port free and does not ask this copy to stop. */
+int other_copy_took_over(void) {
+    char *b = read_file(RUNNING, NULL);
+    long pid = b ? strtol(b, NULL, 10) : 0;
+    free(b);
+    return pid > 0 && pid != (long)getpid() && !kill((pid_t)pid, 0);
+}
+
 int listen_or_replace(const char *build) {
     int s = listen_local();
     if (s < 0) {
@@ -253,6 +292,7 @@ int listen_or_replace(const char *build) {
         unlink(STOP);
         if (s < 0) return -2;
     }
+    if (!stop_old_copy()) { close(s); return -2; }
     char line[128];
     int n = snprintf(line, sizeof(line), "%ld %s", (long)getpid(), build);
     if (n > 0 && (size_t)n < sizeof(line)) save_file(RUNNING, line, (size_t)n);
