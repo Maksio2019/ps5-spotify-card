@@ -129,7 +129,7 @@ This project does not include or download Spotify. **Skip this step if a version
    EP4950-PPSA05688_00-SPOTIFYMUSIC0000.crc      (CRC)
    ```
 
-2. The download comes in pieces that have to be merged into one package. Download [`merge_spotify.py`](tools/merge_spotify.py) (the download button is at the top right of that page) into the same folder and run it. It needs Python 3:
+2. The download comes in pieces that have to be merged into one package. [Download the merge tool](https://github.com/Maksio2019/ps5-spotify-card/releases/download/v0.6.3/merge_spotify.py), put it into the same folder and run it. It needs Python 3:
 
    ```sh
    python3 merge_spotify.py
