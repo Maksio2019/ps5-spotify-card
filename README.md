@@ -17,6 +17,8 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 - **Sign in once**, by picking the PS5 in the Spotify app on your phone. After a reboot, just load the ELF again.
 - **Spotify Free works too**, you do not need Premium.
 
+<img src="images/line.svg" alt="" width="100%">
+
 ## Screenshots
 
 <table>
@@ -46,20 +48,24 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 </tr>
 </table>
 
+<img src="images/line.svg" alt="" width="100%">
+
 ## Features
 
 | Feature | What you get |
 | --- | --- |
 | **Your library** | All your playlists, Liked Songs, recommendations and podcasts, which show how far you have listened |
 | **Search** | Songs, artists, albums, playlists and podcasts, with the PS5 keyboard |
-| **Shuffle** | "Shuffle play" on every playlist, "Shuffle album" on every album with more than one song |
-| **Smart shuffle** | In the `...` menu of the player. Mixed-in songs are marked green; **+** adds one to your playlist, **X** hides it |
+| **Shuffle** | "Shuffle play" on every playlist and artist, "Shuffle album" on every album with more than one song |
+| **Smart shuffle** | In the `...` menu of the player, also in the small one. Playlists only. Mixed-in songs are marked green; in a playlist of your own, **+** adds one and **X** hides it |
 | **Next up** | The next songs in their real order, about 80 of them, including what you queued on your phone or PC. Press one to jump to it |
-| **Queue** | Press the Options button on a song: Play next, Add to queue, Move, Remove from queue, Clear queue |
+| **Queue** | Press the Options button on a song while something plays: Play next, Add to queue. In "Next up" also Move and Remove from queue, and Clear queue on songs you queued |
 | **Playlist control** | Add songs and whole albums to your own playlists, or remove songs from them. Off at first, turn it on in Settings |
 | **Spotify's DJ** | If your account has it: open DJ and press "Start DJ". Queueing songs does not work while it plays |
 | **PlayStation playlists** | "Featured on PlayStation" and "Gaming music" |
 | **Settings** | The last row on the left, with switches for messages, search results, playlist control, PlayStation playlists and podcasts |
+
+<img src="images/line.svg" alt="" width="100%">
 
 ## Compatibility
 
@@ -74,6 +80,8 @@ Other versions may work, but nobody has tried them.
 - **np-fake-signin** is not needed since v0.1.1.
 - **[Spotless](https://github.com/Maksio2019/spotless)** is only needed if you also want to use the Spotify app itself ("Listen on Spotify").
 
+<img src="images/line.svg" alt="" width="100%">
+
 ## Before you use it
 
 > [!WARNING]
@@ -85,9 +93,11 @@ Other versions may work, but nobody has tried them.
 - **Updates can break it.** It depends on Sony's music card and on Spotify services that are not public interfaces.
 - Loading it while music plays leaves the song title empty until the next song.
 
+<img src="images/line.svg" alt="" width="100%">
+
 ## Install
 
-You need a PS5 with a working jailbreak, an ELF loader and a package installer.
+You need a PS5 with a working jailbreak, an ELF loader and a package installer. It has to be online.
 
 ### 1. Get the Spotify app
 
@@ -115,22 +125,26 @@ This project does not include or download Spotify. **Skip this step if Spotify 0
 ### 2. Load the card
 
 1. Download [`spotify-card.elf`](https://github.com/Maksio2019/ps5-spotify-card/releases/latest/download/spotify-card.elf) from the latest release.
-2. Send it to your ELF loader (port 9021) after your other payloads. The menus reload once.
+2. Send it to your ELF loader (port 9021) after your other payloads. The menus reload once, then a notification says "Spotify card: ready".
 
 ### 3. Sign in with your phone
 
 > [!IMPORTANT]
 > Until you do this, the card only says "Can't load". You only do it once.
 
-1. Open Control Center > Music on the PS5 and wait about 10 seconds. "Can't load" is normal here; opening it starts Spotify's player.
+1. Open Control Center > Music on the PS5. "Can't load" is normal here. After a few seconds a notification tells you to pick the PS5 on your phone.
 2. Open Spotify on your phone, on the same network, play a song and pick the PS5.
 3. On the PS5, open Control Center > Music > Spotify again and wait for your playlists. The very first time this takes a few seconds.
 
 **After a reboot**, load the ELF again. You do not need the phone, the card signs in by itself. Your playlists are there at once, but playing a song can still take a few seconds, because Spotify's player has to sign in first.
 
+**To switch accounts**, pick the PS5 on the other person's phone and open Music again.
+
 **To update**, load the new ELF. It replaces the one that is running, and the menus reload once. Wait until your playlists open before you load another one.
 
 **To remove it**, delete the folder `/data/spotify-card` and reboot without loading the ELF. To make the stored login useless, use "Sign out everywhere" on your Spotify account page.
+
+<img src="images/line.svg" alt="" width="100%">
 
 ## When something goes wrong
 
@@ -173,6 +187,8 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 **Reporting a problem:** [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues), attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. If you have loaded the ELF again since the problem, attach `log.old.txt` and `card.old.txt` instead; they are from the load before. `card.txt` and `card.old.txt` can contain the IDs of playlists you opened.
 
 **Never share `login.json` or `shelves.json`.**
+
+<img src="images/line.svg" alt="" width="100%">
 
 ## Changelog
 
@@ -220,6 +236,8 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 
 </details>
 
+<img src="images/line.svg" alt="" width="100%">
+
 ## How it works
 
 The card asks Sony's servers whether Spotify is linked and what to show. Without PSN those requests fail. The payload places a script in the card that answers only those requests, using content fetched from Spotify for your own account. Sony's music page also refuses to open without PSN, so the script tells that one page that PSN is signed in; the other menus keep the real state. Songs are played by Spotify's own background player on the PS5.
@@ -232,6 +250,8 @@ The card asks Sony's servers whether Spotify is linked and what to show. Without
 
 Your Spotify token is only sent to Spotify. The placeholder PSN token never leaves the console.
 
+<img src="images/line.svg" alt="" width="100%">
+
 ## Build
 
 Needs Linux or WSL, [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), LLVM and Python 3:
@@ -240,6 +260,8 @@ Needs Linux or WSL, [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), L
 bash payload/build.sh            # writes out/spotify-card.elf
 python3 test/server_test.py      # needs clang-18
 ```
+
+<img src="images/line.svg" alt="" width="100%">
 
 ## Credits
 
