@@ -129,14 +129,24 @@ This project does not include or download Spotify. **Skip this step if a version
    EP4950-PPSA05688_00-SPOTIFYMUSIC0000.crc      (CRC)
    ```
 
-2. The download comes in pieces that have to be merged into one package. [Download the merge tool](https://github.com/Maksio2019/ps5-spotify-card/releases/download/v0.6.3/merge_spotify.py), put it into the same folder and run it. It needs Python 3:
+2. The download comes in pieces that have to be merged into one package. [Download the merge tool](https://github.com/Maksio2019/ps5-spotify-card/releases/download/v0.6.3/merge_spotify.py) and put it into the same folder. It should look like this:
+
+   ```text
+   spotify/
+   ├── EP4950-PPSA05688_00-SPOTIFYMUSIC0000.pkg
+   ├── EP4950-PPSA05688_00-SPOTIFYMUSIC0000_sc.pkg
+   ├── EP4950-PPSA05688_00-SPOTIFYMUSIC0000.crc
+   └── merge_spotify.py
+   ```
+
+   Then open a terminal in that folder and run the tool. It needs Python 3:
 
    ```sh
    python3 merge_spotify.py
    ```
 
    On Windows, a double click works too. It checks the files, tells you which firmware that version needs and creates `Spotify-<version>.pkg` in the folder. If something is missing or damaged, it says which file.
-3. Install the merged package with your usual package installer.
+3. Install the merged package on your PS5 with your usual package installer.
 
 </details>
 
