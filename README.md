@@ -105,14 +105,19 @@ You need a PS5 with a working jailbreak, an ELF loader and a package installer. 
 
 ### 1. Get the Spotify app
 
-This project does not include or download Spotify. **Skip this step if Spotify 01.020.000 is already installed.** On firmware 9.20 and 9.60, use version 01.007.000.
+This project does not include or download Spotify. **Skip this step if a version that runs on your firmware is already installed.**
+
+| Your firmware | Spotify version | Where to get it |
+| --- | --- | --- |
+| **10.20 and up** | The latest one that works on your firmware, for example 01.020.000 on 13.60 | [PROSPEROPatches](https://prosperopatches.com/PPSA05688) lists all versions |
+| **7.40 up to 10.20** | 01.007.000 | [Dr.Yenyen's post on X](https://x.com/calmboy2019/status/2111920392977727790). Take the file that starts with `PPSA05688-1.007.000`, it is already merged |
 
 <details>
-<summary><b>How to download and merge the package</b></summary>
+<summary><b>How to download and merge the package from PROSPEROPatches</b></summary>
 
 <br>
 
-1. Download **PPSA05688 version 01.020.000** from PROSPEROPatches or another source. Put every file for that version in one new folder, keep the original filenames and do not mix versions.
+1. Download **PPSA05688** in the version for your firmware. Put every file for that version in one new folder, keep the original filenames and do not mix versions.
 2. The download comes in pieces that have to be merged into one package. Use the merge tool from Spotless (needs Python 3.9 or later, run it in a terminal):
 
    ```sh
@@ -121,7 +126,7 @@ This project does not include or download Spotify. **Skip this step if Spotify 0
    python3 tools/merge_pkg.py ../spotify-01.020.000 --output ../Spotify-01.020.000-MERGED.pkg --expect-version 01.020.000
    ```
 
-   Replace `../spotify-01.020.000` with the folder from step 1. The tool checks the pieces against their CRC file. [Prepare a Spotify package](https://github.com/Maksio2019/spotless/blob/main/docs/PACKAGES.md) lists the files you need and explains its errors.
+   Replace `../spotify-01.020.000` with the folder from step 1, and `01.020.000` with your version. The tool checks the pieces against their CRC file. [Prepare a Spotify package](https://github.com/Maksio2019/spotless/blob/main/docs/PACKAGES.md) lists the files you need and explains its errors.
 3. Install the merged package with your usual package installer.
 
 </details>
