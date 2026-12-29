@@ -83,7 +83,7 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 
 If it doesn't work on yours, [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). If you try one that isn't confirmed, tell me how it went on [Discord](https://discord.gg/3ZQssAZjMq) or in an [issue](https://github.com/Maksio2019/ps5-spotify-card/issues).
 
-- **Spotify Free** was tested with one account: signing in, picking songs and skipping all worked. Spotify had no ads and no limits switched on for that account, so nobody has checked yet how the card behaves during an ad or when you run out of skips.
+- **Spotify Free** works: signing in, picking songs and skipping. Spotify still plays its ads, and the card keeps working normally with them. Nobody has checked yet what happens when you run out of skips.
 - **np-fake-signin** is not needed since v0.1.1.
 - **[Spotless](https://github.com/Maksio2019/spotless)** is only needed if you also want to use the Spotify app itself ("Listen on Spotify").
 
