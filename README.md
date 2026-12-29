@@ -7,6 +7,7 @@
 [![Tested on firmware 9.20, 9.60, 13.60 and 14.42](https://img.shields.io/badge/Tested%20on-9.20%20%7C%209.60%20%7C%2013.60%20%7C%2014.42-2b49d8?style=for-the-badge&labelColor=14171c)](#compatibility)
 [![MIT license](https://img.shields.io/github/license/Maksio2019/ps5-spotify-card?style=for-the-badge&label=License&labelColor=14171c&color=4b5563)](LICENSE)
 [![Join the Discord server](https://img.shields.io/badge/Discord-Join-5865f2?style=for-the-badge&labelColor=14171c&logo=discord&logoColor=white)](https://discord.gg/3ZQssAZjMq)
+[![Open an issue](https://img.shields.io/badge/Issue-Open-1db954?style=for-the-badge&labelColor=14171c&logo=github&logoColor=white)](https://github.com/Maksio2019/ps5-spotify-card/issues)
 
 [**Install**](#install) · [**Features**](#features) · [**Compatibility**](#compatibility) · [**Troubleshooting**](#when-something-goes-wrong) · [**Changelog**](#changelog) · [**Build**](#build)
 
@@ -18,7 +19,7 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 - **Sign in once**, by picking the PS5 in the Spotify app on your phone. After a reboot, just load the ELF again.
 - **Spotify Free works too**, you do not need Premium.
 
-Questions, or an idea for something to add? [Join the Discord](https://discord.gg/3ZQssAZjMq).
+Questions, or an idea for something to add? [Join the Discord](https://discord.gg/3ZQssAZjMq) or [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues).
 
 <img src="images/line.svg" alt="" width="100%">
 
@@ -72,13 +73,15 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 
 ## Compatibility
 
-| Status | Firmware | Spotify app |
-| --- | --- | --- |
-| **Confirmed** | 9.20, 9.60, 13.60, 14.42 | 01.007.000 on 9.xx, 01.020.000 on 13.60, 01.017.000 and 01.021.000 on 14.42 |
-| **Should work** | Everything else from 9.20 to 14.42 | The latest one for your firmware, 01.007.000 below 10.20 |
-| **Not tried yet** | Below 9.20 | 01.007.000 from 7.40 on, the PS4 version (CUSA01780) below that |
+| Status | Firmware |
+| --- | --- |
+| **Confirmed** | 9.20, 9.60, 13.60, 14.42 |
+| **Should work** | Everything else from 9.20 to 14.42 |
+| **Not tried yet** | Below 9.20 |
 
-If it doesn't work on yours, [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). If you try one that isn't confirmed, tell me on [Discord](https://discord.gg/3ZQssAZjMq) how it went.
+**Spotify app:** the card works with every version from 01.007.000, the oldest one publicly available, up to the latest, 01.021.000. Use the latest one that works on your firmware. 01.007.000 itself needs firmware 7.40 or newer. Below that there is only the PS4 version (CUSA01780), which nobody has tried with the card yet.
+
+If it doesn't work on yours, [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). If you try one that isn't confirmed, tell me how it went on [Discord](https://discord.gg/3ZQssAZjMq) or in an [issue](https://github.com/Maksio2019/ps5-spotify-card/issues).
 
 - **Spotify Free** was tested with one account: signing in, picking songs and skipping all worked. Spotify had no ads and no limits switched on for that account, so nobody has checked yet how the card behaves during an ad or when you run out of skips.
 - **np-fake-signin** is not needed since v0.1.1.
@@ -126,15 +129,13 @@ This project does not include or download Spotify. **Skip this step if a version
    EP4950-PPSA05688_00-SPOTIFYMUSIC0000.crc      (CRC)
    ```
 
-2. The download comes in pieces that have to be merged into one package. Use the merge tool from Spotless (needs Python 3.9 or later, run it in a terminal):
+2. The download comes in pieces that have to be merged into one package. Download [`merge_spotify.py`](tools/merge_spotify.py) (the download button is at the top right of that page) into the same folder and run it. It needs Python 3:
 
    ```sh
-   git clone https://github.com/Maksio2019/spotless
-   cd spotless
-   python3 tools/merge_pkg.py ../spotify-01.020.000 --output ../Spotify-01.020.000-MERGED.pkg --expect-version 01.020.000
+   python3 merge_spotify.py
    ```
 
-   Replace `../spotify-01.020.000` with the folder from step 1, and `01.020.000` with your version. The tool checks the pieces against their CRC file. [Prepare a Spotify package](https://github.com/Maksio2019/spotless/blob/main/docs/PACKAGES.md) lists the files you need and explains its errors.
+   On Windows, a double click works too. It checks the files, tells you which firmware that version needs and creates `Spotify-<version>.pkg` in the folder. If something is missing or damaged, it says which file.
 3. Install the merged package with your usual package installer.
 
 </details>
@@ -201,7 +202,7 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 
 </details>
 
-**Need help?** Ask on [Discord](https://discord.gg/3ZQssAZjMq). For bugs, open an issue as described below, so they don't get lost in the chat.
+**Need help?** Ask on [Discord](https://discord.gg/3ZQssAZjMq) or [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). For bugs, better open an issue as described below, so they don't get lost in the chat.
 
 **Reporting a problem:** [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues), attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. If you have loaded the ELF again since the problem, attach `log.old.txt` and `card.old.txt` instead; they are from the load before. `card.txt` and `card.old.txt` can contain the IDs of playlists you opened.
 
