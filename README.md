@@ -117,7 +117,14 @@ This project does not include or download Spotify. **Skip this step if a version
 
 <br>
 
-1. Download **PPSA05688** in the version for your firmware. Put every file for that version in one new folder, keep the original filenames and do not mix versions.
+1. Open the version for your firmware on [PROSPEROPatches](https://prosperopatches.com/PPSA05688) and download three files: **SC**, **CRC** and **Download Piece PKG** under "Piece 0". You do not need **DP**. Put them in one new folder, keep the original filenames and do not mix versions:
+
+   ```text
+   EP4950-PPSA05688_00-SPOTIFYMUSIC0000.pkg      (Piece 0)
+   EP4950-PPSA05688_00-SPOTIFYMUSIC0000_sc.pkg   (SC)
+   EP4950-PPSA05688_00-SPOTIFYMUSIC0000.crc      (CRC)
+   ```
+
 2. The download comes in pieces that have to be merged into one package. Use the merge tool from Spotless (needs Python 3.9 or later, run it in a terminal):
 
    ```sh
