@@ -6,6 +6,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Maksio2019/ps5-spotify-card/spotify-card.elf?style=for-the-badge&displayAssetName=false&label=Downloads&labelColor=14171c&color=2b49d8)](https://github.com/Maksio2019/ps5-spotify-card/releases)
 [![Tested on firmware 9.20 and 13.60](https://img.shields.io/badge/Tested%20on-9.20%20%7C%2013.60-2b49d8?style=for-the-badge&labelColor=14171c)](#compatibility)
 [![MIT license](https://img.shields.io/github/license/Maksio2019/ps5-spotify-card?style=for-the-badge&label=License&labelColor=14171c&color=4b5563)](LICENSE)
+[![Join the Discord server](https://img.shields.io/badge/Discord-Join-5865f2?style=for-the-badge&labelColor=14171c&logo=discord&logoColor=white)](https://discord.gg/3ZQssAZjMq)
 
 [**Install**](#install) · [**Features**](#features) · [**Compatibility**](#compatibility) · [**Troubleshooting**](#when-something-goes-wrong) · [**Changelog**](#changelog) · [**Build**](#build)
 
