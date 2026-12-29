@@ -94,7 +94,7 @@ Other versions may work, but nobody has tried them. If you do, tell me on [Disco
 > [!CAUTION]
 > **It stores a Spotify login on the PS5**, in `/data/spotify-card/login.json`. This is not your password, but it can be used to sign in to your account. FTP servers for jailbroken consoles usually have no password, so anyone on your network can copy the file while one is running. The names of your playlists are kept next to it in `shelves.json`.
 
-- **Updates can break it.** It depends on Sony's music card and on Spotify services that are not public interfaces.
+- **It can stop working.** A different PS5 firmware can change Sony's music card, and Spotify can change its servers at any time. Either one may need a new version of the card.
 - Loading it while music plays leaves the song title empty until the next song.
 
 <img src="images/line.svg" alt="" width="100%">
