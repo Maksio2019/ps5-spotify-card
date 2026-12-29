@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Maksio2019/ps5-spotify-card?style=for-the-badge&label=Release&labelColor=14171c&color=1db954)](https://github.com/Maksio2019/ps5-spotify-card/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Maksio2019/ps5-spotify-card/spotify-card.elf?style=for-the-badge&displayAssetName=false&label=Downloads&labelColor=14171c&color=2b49d8)](https://github.com/Maksio2019/ps5-spotify-card/releases)
-[![Tested on firmware 9.20 and 13.60](https://img.shields.io/badge/Tested%20on-9.20%20%7C%2013.60-2b49d8?style=for-the-badge&labelColor=14171c)](#compatibility)
+[![Tested on firmware 9.20, 9.60 and 13.60](https://img.shields.io/badge/Tested%20on-9.20%20%7C%209.60%20%7C%2013.60-2b49d8?style=for-the-badge&labelColor=14171c)](#compatibility)
 [![MIT license](https://img.shields.io/github/license/Maksio2019/ps5-spotify-card?style=for-the-badge&label=License&labelColor=14171c&color=4b5563)](LICENSE)
 [![Join the Discord server](https://img.shields.io/badge/Discord-Join-5865f2?style=for-the-badge&labelColor=14171c&logo=discord&logoColor=white)](https://discord.gg/3ZQssAZjMq)
 
@@ -75,7 +75,8 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 | Firmware | Spotify app | Status |
 | --- | --- | --- |
 | **13.60** | 01.020.000 | Works |
-| **9.20** | 01.007.000 | Works, tested by one person with the test build before v0.6.0. The green mark next to the cover, for a playing song that smart shuffle mixed in, is missing on 9.xx |
+| **9.60** | 01.007.000 | Works |
+| **9.20** | 01.007.000 | Works |
 
 Other versions may work, but nobody has tried them. If you do, tell me on [Discord](https://discord.gg/3ZQssAZjMq) how it went.
 
@@ -104,7 +105,7 @@ You need a PS5 with a working jailbreak, an ELF loader and a package installer. 
 
 ### 1. Get the Spotify app
 
-This project does not include or download Spotify. **Skip this step if Spotify 01.020.000 is already installed.** On firmware 9.20, version 01.007.000 is the one that was tested.
+This project does not include or download Spotify. **Skip this step if Spotify 01.020.000 is already installed.** On firmware 9.20 and 9.60, use version 01.007.000.
 
 <details>
 <summary><b>How to download and merge the package</b></summary>
