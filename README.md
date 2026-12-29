@@ -18,6 +18,8 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 - **Sign in once**, by picking the PS5 in the Spotify app on your phone. After a reboot, just load the ELF again.
 - **Spotify Free works too**, you do not need Premium.
 
+Questions, or an idea for something to add? [Join the Discord](https://discord.gg/3ZQssAZjMq).
+
 <img src="images/line.svg" alt="" width="100%">
 
 ## Screenshots
@@ -75,7 +77,7 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 | **13.60** | 01.020.000 | Works |
 | **9.20** | 01.007.000 | Works, tested by one person with the test build before v0.6.0. The green mark next to the cover, for a playing song that smart shuffle mixed in, is missing on 9.xx |
 
-Other versions may work, but nobody has tried them.
+Other versions may work, but nobody has tried them. If you do, tell me on [Discord](https://discord.gg/3ZQssAZjMq) how it went.
 
 - **Spotify Free** was tested with one account: signing in, picking songs and skipping all worked. Spotify had no ads and no limits switched on for that account, so nobody has checked yet how the card behaves during an ad or when you run out of skips.
 - **np-fake-signin** is not needed since v0.1.1.
@@ -184,6 +186,8 @@ This is Sony's PSN message. v0.1.0 shows it unless np-fake-signin is running or 
 Hold the power button until the second beep. Do not load the ELF again before you have reported the problem.
 
 </details>
+
+**Need help?** Ask on [Discord](https://discord.gg/3ZQssAZjMq). For bugs, open an issue as described below, so they don't get lost in the chat.
 
 **Reporting a problem:** [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues), attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. If you have loaded the ELF again since the problem, attach `log.old.txt` and `card.old.txt` instead; they are from the load before. `card.txt` and `card.old.txt` can contain the IDs of playlists you opened.
 
