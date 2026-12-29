@@ -72,14 +72,13 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 
 ## Compatibility
 
-| Firmware | Spotify app | Status |
+| Status | Firmware | Spotify app |
 | --- | --- | --- |
-| **10.20 to 14.42** | The latest one for your firmware, for example 01.020.000 on 13.60 | Works |
-| **9.20 to 10.01** | 01.007.000 | Works |
-| **7.40 to 9.00** | 01.007.000 | Not tried yet |
-| **Below 7.40** | The PS4 version (CUSA01780) | Not tried yet |
+| **Confirmed** | 9.20, 9.60, 13.60, 14.42 | 01.007.000 on 9.xx, 01.020.000 on 13.60, the latest one on 14.42 |
+| **Should work** | Everything else from 9.20 to 14.42 | The latest one for your firmware, 01.007.000 below 10.20 |
+| **Not tried yet** | Below 9.20 | 01.007.000 from 7.40 on, the PS4 version (CUSA01780) below that |
 
-Confirmed on 9.20, 9.60, 13.60 and 14.42. The ones in between should work the same. If yours doesn't, [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues), and if you try it below 9.20, tell me on [Discord](https://discord.gg/3ZQssAZjMq) how it went.
+If it doesn't work on yours, [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). If you try one that isn't confirmed, tell me on [Discord](https://discord.gg/3ZQssAZjMq) how it went.
 
 - **Spotify Free** was tested with one account: signing in, picking songs and skipping all worked. Spotify had no ads and no limits switched on for that account, so nobody has checked yet how the card behaves during an ad or when you run out of skips.
 - **np-fake-signin** is not needed since v0.1.1.
