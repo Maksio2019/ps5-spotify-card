@@ -3173,6 +3173,24 @@
     };
   }
 
+  /* The mini player in the Control Center. Sony takes it away when PSN reports "signed out", which it does once after
+     each start of the menus. With a song that goes on playing (see findLost) it had just come up then. */
+  function keepMiniPlayer(Service) {
+    var proto = Service && Service.prototype, real = proto && proto.onContextChange, remove = proto && proto.removeCard;
+    if (typeof real !== 'function' || typeof remove !== 'function' || typeof proto.musicCoreReleased !== 'function' || real.__spcard) return;
+    proto.onContextChange = function (x) {
+      var now = x && x.connectionStatus;
+      if (now) note('MINI', x.type, 'signed in:', now.signedIn, 'connected:', now.connected);
+      if (now && now.signedIn === 'no' && now.connected !== 'no') x = Object.assign({}, x, { connectionStatus: Object.assign({}, now, { signedIn: 'yes' }) });
+      return real.call(this, x);
+    };
+    proto.onContextChange.__spcard = true;
+    proto.removeCard = function () { note('MINI removed'); return remove.apply(this, arguments); };
+    var update = proto.updateMusicMetadata;
+    if (typeof update === 'function') proto.updateMusicMetadata = function () { note('MINI shown or updated'); return update.apply(this, arguments); };
+    log('mini player stays without PSN');
+  }
+
   /* The song list builds its Options menu here. Adds "Add to queue" above Sony's own entry. An entry that would do
      nothing is left out: no queueing while nothing plays or for an unavailable song, no "Add to queue" for a song
      that is in "Next up", and no menu at all on the shuffle row. */
@@ -3301,10 +3319,44 @@
     proto.emit.__spcard = true;
   }
 
+  /* When the menus start anew while a song plays, the PS5 forgets which one it is until the next song: the player goes
+     on, but its info has no address and no title. Sony's page then takes no presses at all, not even pause. Spotify's
+     server still knows the song. It can also be the song of a phone, so it only counts when it is as long as the one here.
+     `lost`: what was found for this song. The session is not asked for here, because signing in asks the player as well. */
+  var lost = null, LOST_WAIT = 4000;
+  function isLost(i) { return !!i && i.result === 0 && i.serviceType === SPOTIFY_SERVICE && i.srcId > 0 && !i.srcUri && i.durationMs > 0; }
+  function sessionSoon(until) {
+    if (session || Date.now() >= until) return Promise.resolve(session);
+    return pause(100).then(function () { return sessionSoon(until); });
+  }
+  function findLost(i, wait) {
+    if (!isLost(i)) { if (i && i.srcUri) lost = null; return i; }
+    return sessionSoon(wait ? Date.now() + LOST_WAIT : 0).then(function (s) {
+      if (!s) return i;
+      if (!lost || lost.srcId !== i.srcId || lost.length !== i.durationMs || (lost.failed && Date.now() - lost.at > S.second)) {
+        var mine = lost = { srcId: i.srcId, length: i.durationMs, at: Date.now(), failed: false };
+        mine.song = within(spotify(STATE, s.token), 2500, 'the song that plays').then(function (r) {
+          var p = path(r, 'player_state'), uri = path(p, 'track.uri'), m = path(p, 'track.metadata') || {};
+          if (!uri || !(Math.abs((p.duration || m.duration) - i.durationMs) < 1000)) throw new Error('Spotify has another song');
+          log('the menus forgot the song, Spotify still knows it');
+          return { srcUri: uri, contextUri: p.context_uri || '', mediaName: m.title || '', artistName: m.artist_name || '', albumName: m.album_title || '', coverArtUri: m.image_large_url || m.image_url || '', mediaId: lastPart(uri) };
+        }).catch(function (e) { mine.failed = true; log('the song that plays:', e.message); return null; });
+      }
+      return lost.song.then(function (song) {
+        if (!song) return i;
+        if (!playing) playing = song.srcUri;
+        return Object.assign({}, i, song);
+      });
+    });
+  }
+
+  var playInfo = null;
   function fillPlayInfo(media) {
     var real = media && media.GetCurrentPlayInfo;
     if (typeof real !== 'function' || real.__spcard) return;
-    function filled() { return Promise.resolve(real.apply(media, arguments)).then(fillInfo); }
+    function ask(args, wait) { return Promise.resolve(real.apply(media, args)).then(function (i) { return findLost(i, wait); }).then(fillInfo); }
+    playInfo = function (a) { return ask([a], false); };
+    function filled() { return ask(arguments, true); }
     filled.__spcard = true;
     try { media.GetCurrentPlayInfo = filled; } catch (e) {}
   }
@@ -3323,7 +3375,7 @@
     } });
     if (!React || !styles) return false;
     ReactLib = React;
-    for (var n in c) try { if (c[n] && c[n].exports) { watchPage(c[n].exports); fillEvents(c[n].exports); addQueueItem(c[n].exports.default); addTileQueueItem(c[n].exports.default); addTileArtist(c[n].exports.default); addSmartIcon(c[n].exports); addSmartEntry(c[n].exports); addPlayingMark(c[n].exports.default); addSmallMark(c[n].exports.default); addPlus(c[n].exports.default); } } catch (e) {}
+    for (var n in c) try { if (c[n] && c[n].exports) { watchPage(c[n].exports); fillEvents(c[n].exports); addQueueItem(c[n].exports.default); addTileQueueItem(c[n].exports.default); addTileArtist(c[n].exports.default); addSmartIcon(c[n].exports); addSmartEntry(c[n].exports); addPlayingMark(c[n].exports.default); addSmallMark(c[n].exports.default); addPlus(c[n].exports.default); keepMiniPlayer(c[n].exports.default); } } catch (e) {}
     var create = styles.create;
     function watched(o) {
       if (o && o.fcMusic && o.connectionStatus && loading.length) loading[loading.length - 1].music = true;
@@ -3338,7 +3390,7 @@
         var me = { music: false };
         loading.push(me);
         try { var r = make.apply(this, arguments); } finally { loading.pop(); }
-        try { watchPage(module.exports); fillEvents(module.exports); addQueueItem(module.exports.default); addTileQueueItem(module.exports.default); addTileArtist(module.exports.default); addSmartIcon(module.exports); addSmartEntry(module.exports); addPlayingMark(module.exports.default); addSmallMark(module.exports.default); addPlus(module.exports.default); } catch (e) {}
+        try { watchPage(module.exports); fillEvents(module.exports); addQueueItem(module.exports.default); addTileQueueItem(module.exports.default); addTileArtist(module.exports.default); addSmartIcon(module.exports); addSmartEntry(module.exports); addPlayingMark(module.exports.default); addSmallMark(module.exports.default); addPlus(module.exports.default); keepMiniPlayer(module.exports.default); } catch (e) {}
         if (me.music) {
           try { module.exports.default = withoutPsn(module.exports.default, React); log('music page opens without PSN'); }
           catch (e) { log('music page:', e.message); }
@@ -3417,7 +3469,7 @@
   function player() {
     var nm = nativeModules(), media = nm && nm.VshNMMediaModule;
     if (!media) return Promise.resolve(null);
-    return Promise.resolve(media.GetCurrentPlayInfo({ serviceType: SPOTIFY_SERVICE })).then(function (i) {
+    return Promise.resolve(playInfo ? playInfo({ serviceType: SPOTIFY_SERVICE }) : media.GetCurrentPlayInfo({ serviceType: SPOTIFY_SERVICE })).then(function (i) {
       return i && i.result === 0 && i.serviceType === SPOTIFY_SERVICE && i.srcId > 0 ? i : null;
     });
   }

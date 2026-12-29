@@ -98,7 +98,6 @@ If it doesn't work on yours, [open an issue](https://github.com/Maksio2019/ps5-s
 > **It stores a Spotify login on the PS5**, in `/data/spotify-card/login.json`. This is not your password, but it can be used to sign in to your account. FTP servers for jailbroken consoles usually have no password, so anyone on your network can copy the file while one is running. The names of your playlists are kept next to it in `shelves.json`.
 
 - **It can stop working.** A different PS5 firmware can change Sony's music card, and Spotify can change its servers at any time. Either one may need a new version of the card.
-- Loading it while music plays leaves the song title empty until the next song.
 
 <img src="images/line.svg" alt="" width="100%">
 
@@ -222,13 +221,18 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 
 ## Changelog
 
+### v0.6.4
+
+- **Dead buttons fixed:** when the menus restarted in the middle of a song, play, pause and skip did nothing until the next song. Now they keep working.
+- **Song title and small player** are back right after such a restart too, also when you load the card while music plays.
+
+<details>
+<summary><b>Older versions</b></summary>
+
 ### v0.6.3
 
 - **Firmware 14.40 and 14.42:** the card starts there now. Before, it stopped right away without a message.
 - **Smart shuffle on firmware 9.xx:** the green mark should now also show in the player, in front of the title of a song that smart shuffle mixed in.
-
-<details>
-<summary><b>Older versions</b></summary>
 
 ### v0.6.2
 
@@ -281,7 +285,7 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 
 ## How it works
 
-The card asks Sony's servers whether Spotify is linked and what to show. Without PSN those requests fail. The payload places a script in the card that answers only those requests, using content fetched from Spotify for your own account. Sony's music page also refuses to open without PSN, so the script tells that one page that PSN is signed in; the other menus keep the real state. Songs are played by Spotify's own background player on the PS5.
+The card asks Sony's servers whether Spotify is linked and what to show. Without PSN those requests fail. The payload places a script in the card that answers only those requests, using content fetched from Spotify for your own account. Sony's music page also refuses to open without PSN, so the script tells that page and the small player that PSN is signed in; the other menus keep the real state. Songs are played by Spotify's own background player on the PS5.
 
 | File | What it does |
 | --- | --- |
