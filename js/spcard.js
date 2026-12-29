@@ -2062,6 +2062,7 @@
     proto.render = function () {
       var r = real.apply(this, arguments);
       try { change(r, /^playback-controls$/, function (c) { hookControls(c.type && c.type.prototype); return c; }); } catch (e) { log('playlist button:', e.message); }
+      try { change(r, /^track-line$/, function (line) { hookBox(line.type && line.type.prototype); return line; }); } catch (e) { log('smart shuffle:', e.message); } /* 9.60, see hookBox */
       return r;
     };
     proto.render.__spcard = true;
@@ -2168,15 +2169,28 @@
     proto.render.__spcard = true;
     if (proto.render !== real) log('small player found');
   }
+  /* On 13.60 the artist has lines of its own. On 9.60 title and artist are one line, so the mark stands in front of
+     the title, and the text gets that much less room: behind it comes Sony's sign for explicit songs. */
   function hookBox(proto) {
     var real = proto && proto.render;
     if (typeof real !== 'function' || real.__spcard) return;
     proto.render = function () {
       var r = real.apply(this, arguments);
       if (!this.props || this.props.serviceType !== SPOTIFY_SERVICE) return r;
-      return change(r, /^trackbox-secondary-text$/, function (text) { return part(function () { return playsPick() ? withMark(text, 7) : text; /* A line is 38 high, the mark 24. */ }, undefined, 0, null, playsPick); });
+      return change(r, /^(trackbox-secondary-text|trackline-text)$/, function (text) {
+        return part(function () {
+          if (!playsPick()) return text;
+          var short = text;
+          if (text.props.testID === 'trackline-text') {
+            var flat = NativeLib.StyleSheet.flatten, room = (flat(text.props.style) || {}).maxWidth || (flat(r.props.style) || {}).width;
+            if (room > 32) short = withProps(text, { style: [].concat(text.props.style, { maxWidth: room - 32 }) });
+          }
+          return withMark(short, 7); /* A line is 38 high, the mark 24. */
+        }, undefined, 0, null, playsPick);
+      });
     };
     proto.render.__spcard = true;
+    log('smart shuffle mark added to the player');
   }
 
   /* The player's Options menu is not exported, only a function that draws it. The first drawing shows it.

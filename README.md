@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Maksio2019/ps5-spotify-card?style=for-the-badge&label=Release&labelColor=14171c&color=1db954)](https://github.com/Maksio2019/ps5-spotify-card/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Maksio2019/ps5-spotify-card/spotify-card.elf?style=for-the-badge&displayAssetName=false&label=Downloads&labelColor=14171c&color=2b49d8)](https://github.com/Maksio2019/ps5-spotify-card/releases)
-[![Tested on firmware 9.20, 9.60 and 13.60](https://img.shields.io/badge/Tested%20on-9.20%20%7C%209.60%20%7C%2013.60-2b49d8?style=for-the-badge&labelColor=14171c)](#compatibility)
+[![Tested on firmware 9.20, 9.60, 13.60 and 14.42](https://img.shields.io/badge/Tested%20on-9.20%20%7C%209.60%20%7C%2013.60%20%7C%2014.42-2b49d8?style=for-the-badge&labelColor=14171c)](#compatibility)
 [![MIT license](https://img.shields.io/github/license/Maksio2019/ps5-spotify-card?style=for-the-badge&label=License&labelColor=14171c&color=4b5563)](LICENSE)
 [![Join the Discord server](https://img.shields.io/badge/Discord-Join-5865f2?style=for-the-badge&labelColor=14171c&logo=discord&logoColor=white)](https://discord.gg/3ZQssAZjMq)
 
@@ -74,11 +74,12 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 
 | Firmware | Spotify app | Status |
 | --- | --- | --- |
-| **13.60** | 01.020.000 | Works |
-| **9.60** | 01.007.000 | Works |
-| **9.20** | 01.007.000 | Works |
+| **10.20 to 14.42** | The latest one for your firmware, for example 01.020.000 on 13.60 | Works |
+| **9.20 to 10.01** | 01.007.000 | Works |
+| **7.40 to 9.00** | 01.007.000 | Not tried yet |
+| **Below 7.40** | The PS4 version (CUSA01780) | Not tried yet |
 
-Other versions may work, but nobody has tried them. If you do, tell me on [Discord](https://discord.gg/3ZQssAZjMq) how it went.
+Confirmed on 9.20, 9.60, 13.60 and 14.42. The ones in between should work the same. If yours doesn't, [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues), and if you try it below 9.20, tell me on [Discord](https://discord.gg/3ZQssAZjMq) how it went.
 
 - **Spotify Free** was tested with one account: signing in, picking songs and skipping all worked. Spotify had no ads and no limits switched on for that account, so nobody has checked yet how the card behaves during an ad or when you run out of skips.
 - **np-fake-signin** is not needed since v0.1.1.
@@ -111,6 +112,7 @@ This project does not include or download Spotify. **Skip this step if a version
 | --- | --- | --- |
 | **10.20 and up** | The latest one that works on your firmware, for example 01.020.000 on 13.60 | [PROSPEROPatches](https://prosperopatches.com/PPSA05688) lists all versions |
 | **7.40 up to 10.20** | 01.007.000 | [Dr.Yenyen's post on X](https://x.com/calmboy2019/status/2111920392977727790). Take the file that starts with `PPSA05688-1.007.000`, it is already merged |
+| **Below 7.40** | The PS4 version (CUSA01780) | Same post on X: install the base and one update, `readme.txt` in the zip says which. Nobody has tried the card with it yet |
 
 <details>
 <summary><b>How to download and merge the package from PROSPEROPatches</b></summary>
@@ -210,14 +212,19 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 
 ## Changelog
 
+### v0.6.3
+
+- **Firmware 14.40 and 14.42:** the card starts there now. Before, it stopped right away without a message.
+- **Smart shuffle on firmware 9.xx:** the green mark should now also show in the player, in front of the title of a song that smart shuffle mixed in.
+
+<details>
+<summary><b>Older versions</b></summary>
+
 ### v0.6.2
 
 - **Own port:** the card no longer blocks the port of [WelcomeHub](https://github.com/geodox/ps5-wh-widgets). Its widgets don't load together with the card yet.
 - **All artists of a song** show up right away, instead of the first one now and the rest a moment later.
 - **Opening the player from the small player** no longer shows the playlist on the right for a moment, and Circle brings back what was open before.
-
-<details>
-<summary><b>Older versions</b></summary>
 
 ### v0.6.1
 
@@ -284,6 +291,8 @@ Needs Linux or WSL, [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), L
 bash payload/build.sh            # writes out/spotify-card.elf
 python3 test/server_test.py      # needs clang-18
 ```
+
+For firmware 14.40 and 14.42 the SDK has to be newer than its release v0.50: build it from its `master` branch.
 
 <img src="images/line.svg" alt="" width="100%">
 
