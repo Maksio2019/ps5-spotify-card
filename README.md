@@ -79,7 +79,7 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 | **Should work** | Everything else from 9.20 to 14.42 |
 | **Not tried yet** | Below 9.20 |
 
-**Spotify app:** the card works with every version from 01.007.000, the oldest one publicly available, up to the latest, 01.021.000. Use the latest one that works on your firmware. 01.007.000 itself needs firmware 7.40 or newer. Below that there is only the PS4 version (CUSA01780), which nobody has tried with the card yet.
+**Spotify app:** the card works with every version from 01.007.000, the oldest one publicly available, up to the latest, 01.021.000. If you install it fresh, take the latest one that works on your firmware. Older versions work just as well with the card, so there is no need to update. 01.007.000 itself needs firmware 7.40 or newer. Below that there is only the PS4 version (CUSA01780), which nobody has tried with the card yet.
 
 If it doesn't work on yours, [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). If you try one that isn't confirmed, tell me how it went on [Discord](https://discord.gg/3ZQssAZjMq) or in an [issue](https://github.com/Maksio2019/ps5-spotify-card/issues).
 
