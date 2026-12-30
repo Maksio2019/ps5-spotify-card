@@ -211,7 +211,7 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 
 </details>
 
-**Need help?** Ask on [Discord](https://discord.gg/3ZQssAZjMq) or [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). For bugs, better open an issue as described below, so they don't get lost in the chat.
+**Need help?** Ask on [Discord](https://discord.gg/3ZQssAZjMq) or [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). For bugs, issues are preferred, but you can also post them in `#bug-reports` on Discord.
 
 **Reporting a problem:** [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues), attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. If you have loaded the ELF again since the problem, attach `log.old.txt` and `card.old.txt` instead; they are from the load before. `card.txt` and `card.old.txt` can contain the IDs of playlists you opened.
 
