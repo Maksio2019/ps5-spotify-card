@@ -28,27 +28,10 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 <table>
 <tr>
 <td width="50%"><img src="images/playlists.webp" alt="A playlist in the music card with Shuffle play as its first row"></td>
-<td width="50%"><img src="images/search.webp" alt="Search results for an artist next to the search row"></td>
+<td width="50%"><img src="images/smart-shuffle.webp" alt="The player with a song mixed in by smart shuffle, and the X and + buttons"></td>
 </tr>
 <tr>
-<td align="center"><b>Your playlists</b></td>
-<td align="center"><b>Search</b></td>
-</tr>
-<tr>
-<td><img src="images/smart-shuffle.webp" alt="The player with a song mixed in by smart shuffle, and the X and + buttons"></td>
-<td><img src="images/next-up.webp" alt="The list of the next songs, with the mixed-in ones marked green"></td>
-</tr>
-<tr>
-<td align="center"><b>Player with smart shuffle</b></td>
-<td align="center"><b>Next up</b></td>
-</tr>
-<tr>
-<td><img src="images/moving.webp" alt="A song being moved up or down in the list of next songs"></td>
-<td><img src="images/settings.webp" alt="The Settings row with its switches"></td>
-</tr>
-<tr>
-<td align="center"><b>Moving a song</b></td>
-<td align="center"><b>Settings</b></td>
+<td colspan="2"><img src="images/lyrics.webp" alt="The player with the lyrics of the song beside it"></td>
 </tr>
 </table>
 
@@ -62,12 +45,13 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 | **Search** | Songs, artists, albums, playlists and podcasts, with the PS5 keyboard |
 | **Shuffle** | "Shuffle play" on every playlist and artist, "Shuffle album" on every album with more than one song |
 | **Smart shuffle** | In the `...` menu of the player, also in the small one. Playlists only. Mixed-in songs are marked green; in a playlist of your own, **+** adds one and **X** hides it |
+| **Lyrics** | Beside the player, in time with the song. Pick a line and the song goes on from there. The microphone button turns them on and off |
 | **Next up** | The next songs in their real order, about 80 of them, including what you queued on your phone or PC. Press one to jump to it |
 | **Queue** | Press the Options button on a song while something plays: Play next, Add to queue. In "Next up" also Move and Remove from queue, and Clear queue on songs you queued |
 | **Playlist control** | Add songs and whole albums to your own playlists, or remove songs from them. Off at first, turn it on in Settings |
 | **Spotify's DJ** | If your account has it: open DJ and press "Start DJ". Queueing songs does not work while it plays |
 | **PlayStation playlists** | "Featured on PlayStation" and "Gaming music" |
-| **Settings** | The last row on the left, with switches for messages, search results, playlist control, PlayStation playlists and podcasts |
+| **Settings** | The last row on the left, with switches for messages, search results, playlist control, PlayStation playlists, podcasts and lyrics |
 
 <img src="images/line.svg" alt="" width="100%">
 
@@ -221,13 +205,21 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 
 ## Changelog
 
+### v0.7.0
+
+- **Lyrics:** a microphone button next to `...` in the player shows them beside the card, in time with the song. They stay on for the next songs. Songs without lyrics on Spotify don't have the button. Some only have lyrics without times: those scroll evenly over the whole song. You can't pick a line there, but up and down move the text.
+- **Pick a line:** press right on the microphone button to go into the lyrics, then up and down. X plays the song from that line, Circle closes the lyrics.
+- **Always show lyrics:** a new switch in Settings, off at first. With it, the player opens with the lyrics on.
+- **Fast skipping with L2 and R2:** every press counts now. Before, the PS5 dropped some of them, and the time could end up ahead of the song.
+- **R2 on some songs started from search** jumped back to 0:00. Fixed.
+
+<details>
+<summary><b>Older versions</b></summary>
+
 ### v0.6.4
 
 - **Dead buttons fixed:** when the menus restarted in the middle of a song, play, pause and skip did nothing until the next song. Now they keep working.
 - **Song title and small player** are back right after such a restart too, also when you load the card while music plays.
-
-<details>
-<summary><b>Older versions</b></summary>
 
 ### v0.6.3
 

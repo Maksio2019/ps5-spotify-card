@@ -13,7 +13,7 @@ LD=$(command -v ld.lld || command -v ld.lld-18); OC=$(command -v llvm-objcopy ||
 "$LD" -T cave.ld -nostdlib "$B/cave.o" -o "$B/cave.elf"
 "$OC" -O binary "$B/cave.elf" "$B/cave.bin"
 python3 -I - "$B" ../js/spcard.js <<'PY'
-import subprocess, sys
+import re, subprocess, sys
 b, js = sys.argv[1:]
 cave = open(b + '/cave.bin', 'rb').read()
 syms = {}
@@ -27,6 +27,8 @@ with open(b + '/cave_embed.h', 'w') as f:
     f.write('static const unsigned char cave_bin[] = {%s};\n' % arr(cave))
 src = open(js, 'rb').read()
 assert src.count(b'@SPCARD_KEY@') == 1
+cap = int(re.search(r'#define SCRIPT_CAP (0x[0-9a-f]+)u', open('main.c').read()).group(1), 16)
+assert len(src) + 32 < cap, 'the script is too large for SCRIPT_CAP in main.c, the PS5 would not take it'
 open(b + '/script_embed.h', 'w').write('static const unsigned char spcard_js[] = {%s};\n' % arr(src))
 open('../out/cave.bin', 'wb').write(cave); open('../out/cave_syms.h', 'w').write(''.join('#define CAVE_%s 0x%xu\n' % (k.upper(), v) for k, v in syms.items()))
 print('cave', len(cave), 'bytes, script', len(src), 'bytes')

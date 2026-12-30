@@ -43,7 +43,7 @@
 #include "shellui_coord.h"
 
 #define CAVE_SIZE  0x4000u
-#define SCRIPT_CAP 0x40000u
+#define SCRIPT_CAP 0x60000u
 
 #ifndef VERSION /* set by build.sh */
 #define VERSION "unknown"

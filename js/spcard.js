@@ -802,7 +802,7 @@
     return player().then(function (i) {
       var uri = i && (i.contextUri || i.srcUri);
       if (!uri) return null;
-      playing = i.srcUri;
+      if (playing !== i.srcUri) { playing = i.srcUri; if (view) askLyrics(); }
       var single = isSingle(i);
       var ended = false, partial = false;
       return nextDetail(uri, sure, single).then(function (d) {
@@ -955,12 +955,13 @@
   /* The list moves up at once when the song changes; the server's answer then only fills its end. */
   var shuffleWas = null, songStarts = 0;
   /* Started while it already is the current song, a song gives no "trackChanged". Sony's page waits for that and stays
-     at 0:00, and so does the list below it. So the event is made up from what the player says about the song. */
+     at 0:00, and so does the list below it. So the event is made up from what the player says about the song. Right after
+     loading nobody knows yet which song is the current one (`playing` is empty), and that must not stop it. */
   var speaker = null;
   function missedStart(uri, calls, was) {
     keepTrying(function () {
       if (was !== songStarts || calls !== playCalls) return Promise.resolve('fine');
-      return player().then(function (i) { return i && i.contextUri === uri && !!playing && i.srcUri === playing && i.isPlaying && speaker ? i : null; });
+      return player().then(function (i) { return i && i.contextUri === uri && !!i.srcUri && (!playing || i.srcUri === playing) && i.isPlaying && speaker ? i : null; });
     }, 6, 2).then(function (i) {
       if (!i || i === 'fine' || was !== songStarts || calls !== playCalls) return;
       log('the same song again: told Sony\'s page');
@@ -982,6 +983,9 @@
       shuffleWas = data.shuffleMode;
     }
     partTries = 0;
+    if (data.durationMs > 0) songLength = data.durationMs;
+    if (name === 'pause' || name === 'play') soundOn(name === 'play');
+    if (name === 'progress' && data.progressMs !== undefined) heardTime(data.progressMs, clock.runs);
     if (name !== 'trackChanged') return;
     var before = playing, isQueued = queued.some(function (x) { return x.uri === data.srcUri; }) || queuedUris(lastState).indexOf(data.srcUri) >= 0;
     playing = data.srcUri;
@@ -989,6 +993,12 @@
     learnSongs([playing || '']);
     if (endsHere(playing, before, isQueued)) stopAtEnd(data);
     startedAt = Date.now();
+    setClock(0, data.isPlaying === undefined || !!data.isPlaying);
+    timeSure = timeResumed = false;
+    timeWhole = true;
+    skippedAt = polledAt = 0;
+    dropBurst();
+    if (view) askLyrics();
     moved(playing);
     note('PLAYS', data.mediaName || playing);
     if (Date.now() - drawnAt < 10 * S.second) setTimeout(askSmall, 0.7 * S.second);
@@ -1046,6 +1056,7 @@
     /* It keeps its list while it fades out, but the next press already belongs to a new player. */
     var back = v.onHandleBack;
     if (typeof back === 'function') v.onHandleBack = function () {
+      if (view === v && backInLyrics()) return true;
       if (moving && view === v) { endMoving(false); return true; }
       if (view === v && path(arguments[0], 'keyEventType') !== 'Repeat') { backAt = Date.now(); freePane(true); }
       var r = back.apply(this, arguments);
@@ -1066,6 +1077,7 @@
         watchView(this);
         /* Its list only looks at its songs again when this number changes. */
         this.state.refreshTracklist = ((g && g.refreshTracklist) || 0) * 10000 + (mine(this) ? draws + grown : 0);
+        lyricsTime(this);
       } catch (e) { log('player screen:', e.message); }
       drawing = true;
       try { return draw.apply(this, arguments); } finally { drawing = false; }
@@ -1073,10 +1085,11 @@
     proto.componentDidMount = function () {
       var g = this.props && this.props.global, t = g && g.serviceType !== undefined ? g.serviceType : this.state && this.state.serviceType;
       view = this;
+      micFocus = spotFocus = false; /* Those of the player before. */
       if (leaving && !waiting) own = null;
       leaving = null;
       if (t === SPOTIFY_SERVICE && !own && !waiting) { loadNow(); redraw(); }
-      if (t === SPOTIFY_SERVICE) { revision = null; watchQueue(this); }
+      if (t === SPOTIFY_SERVICE) { revision = null; watchQueue(this); if (!playing && g && g.srcUri) playing = g.srcUri; if (pref('lyrics')) lyricsOpen = true; askLyrics(); }
       return shown.apply(this, arguments);
     };
     proto.componentDidMount.__spcard = true;
@@ -2055,6 +2068,670 @@
     if (!added) all.unshift(button('minus', 0, 'close', 'Do not show this in smart shuffle', pressMinus));
     return element(NativeLib.View, { style: { position: 'absolute', left: 28, top: 0, width: 164.8, height: 72 } }, all);
   }
+  /* ---- Lyrics, in a panel beside the player ----
+     From Spotify, which gives most songs a time for each line. `lyrics`: what is known, by song. `state`: loading, ready,
+     none or failed. `tops`: where each line starts, as drawn. `clock`: how far the song is; Sony's page only says so now
+     and then, so it is counted on from there. */
+  var LYRICS = 'https://spclient.wg.spotify.com/color-lyrics/v2/track/';
+  /* Beside the card, as high as it is, in the measures of the whole screen. `left` goes with the card: Sony puts that above
+     its button, which can be anywhere in the row, but at most at 796. The panel only has room when it is at `CARD_ROOM`
+     or further left, so the card moves there while the panel is shown. */
+  var CARD = 1040, CARD_GAP = 24, CARD_ROOM = 172, cardMove = { by: 0, left: CARD_ROOM, x: null, draw: null };
+  var PANEL = { left: CARD_ROOM + CARD + CARD_GAP, bottom: 190, width: 612, height: 810, edge: 40, above: 200 }, LINE = 50, LINE_GAP = 22, panelLayer = false;
+  /* A line lights up this much before the player's time gets there. The user tried 200
+     and went back to 300. A line that is lit stays so when the time is corrected by less than `STAY`, else it would jump back and forward again. */
+  var EARLY = 300, STAY = 400;
+  var lyrics = {}, lyricsKept = [], lyricsOpen = false, micFocus = false, clock = { ms: 0, at: 0, runs: false }, stepTimer = null, scroll = { y: null, to: 0, song: '', view: null, drift: null };
+
+  function setClock(ms, runs) { clock = { ms: ms, at: Date.now(), runs: runs }; }
+  function songTime() { return clock.ms + (clock.runs ? Math.max(0, Date.now() - clock.at) : 0); }
+  /* Measured on 13.60 against the exact position Spotify's server has while paused (probe 63):
+     - At each pause and resume Sony's time is cut to whole seconds and goes on from there, so after a resume it is up to
+       a second behind the sound. The song itself goes on where it was. So then the clock here counts and Sony's does not.
+     - A skip goes to a whole second and the song goes on 0.6 s after the press. Sony's time gets to the next second
+       `SKIPPED` + 1000 after the press, and it is what everything here is measured by. */
+  var SKIPPED = 885, PAUSES = 70, BEHIND = 280, timeSure = false, timeResumed = false, toldAt = 0, skippedAt = 0, polledAt = 0, songLength = 0;
+  /* `timeWhole`: the song stands at a whole second, as at its start and after a skip. Then a resume does no harm. */
+  var timeWhole = true;
+  function farOff(ms, now) { return timeSure || timeResumed ? ms - now > 600 || now - ms > 2100 : ms - now > 300 || now - ms > 1300; }
+  function movedTo(ms, runs) {
+    setClock(ms, runs);
+    if (Date.now() - skippedAt < 3000) clock.at = Math.max(clock.at, skippedAt + SKIPPED);
+    timeSure = timeResumed = false;
+    timeWhole = true;
+  }
+  /* The player says at once when it pauses and goes on. */
+  function soundOn(runs) {
+    toldAt = Date.now();
+    var changed = clock.runs !== runs;
+    if (changed) setClock(songTime() + (runs ? 0 : PAUSES), runs);
+    if (runs) { if (changed) timeResumed = !timeWhole; return; }
+    timeWhole = false;
+    if (!timeSure && view) { var told = toldAt, uri = playing; setTimeout(function () { askPaused(told, uri); }, 0.7 * S.second); }
+  }
+  /* Paused before the time was known exactly: Spotify's server has it. */
+  function askPaused(told, uri) {
+    function same() { return told === toldAt && uri === playing && !clock.runs; }
+    if (!same()) return;
+    authed(function (t) { return spotify(STATE, t); }).then(function (r) {
+      var p = path(r, 'player_state'), ms = p && Number(p.position_as_of_timestamp);
+      if (!same() || !p.is_paused || path(p, 'track.uri') !== uri || !(ms >= 0)) return;
+      note('lyrics: paused at', ms, 'counted', Math.round(songTime()));
+      setClock(Math.max(0, ms - BEHIND), false);
+      timeSure = true;
+    }).catch(function (e) { log('lyrics, paused:', e.message); });
+  }
+  /* Skips. Many fast ones confuse the player on 13.60: it drops most of them, and one can be counted without being heard,
+     so that Sony's time and Spotify's server were 9 s ahead of the sound until the song ended (2026-12-30). So only the
+     first press goes to the player at once. Those that follow are added up, and one jump to the final place is sent when
+     nobody has pressed for `QUIET` and the jump before is over (`SETTLED`). `at` is the last press, `sent` the last jump. */
+  var QUIET = 300, SETTLED = 1100, burst = null, aimUntil = 0, rawTime = null;
+  /* The place is known before the player says so. Its answers count again once it had the time to get there. */
+  function aim(ms, late, exact) {
+    skippedAt = Date.now() + late;
+    setClock(ms, clock.runs);
+    clock.at = skippedAt + SKIPPED;
+    /* Sony's time only has the whole second of an exact place, and stays behind by the rest. So the clock here counts. */
+    timeSure = false;
+    timeResumed = !!exact;
+    timeWhole = !exact;
+    aimUntil = skippedAt + 600;
+    if (lyricsOpen && view) followTime();
+  }
+  function dropBurst() {
+    if (burst) clearTimeout(burst.timer);
+    burst = null;
+    aimUntil = 0;
+  }
+  /* `late`: how long until the jump, or less than 0 when it was already sent. */
+  function placeBurst(b, late) {
+    var end = b.length > 2000 ? Math.floor(b.length / 1000) * 1000 - 1000 : Infinity;
+    b.to = Math.max(0, Math.min(end, b.base + b.by));
+    b.by = b.to - b.base;
+    aim(b.to, late, b.exact);
+    /* Sony's progress bar shows the place at once too, as it does with a time the player tells. */
+    if (menu && typeof menu.setScreenState === 'function') try { menu.setScreenState({ progressMs: b.to }); } catch (e) { log('skip, progress bar:', e.message); }
+  }
+  function untilNext(b) { return Math.max(QUIET, b.sent + SETTLED - Date.now()); }
+  function planBurst(b) {
+    clearTimeout(b.timer);
+    if (b.sending || b.to === b.last) return;
+    b.timer = setTimeout(function () { sendBurst(b).catch(function (e) { log('skip:', e.message); }); }, untilNext(b));
+  }
+  /* A song that is started while it already plays has no length for Sony, and a skip forward ends at 0:00. Spotify itself
+     knows the length, so then it does the skips. The song goes on about 0.15 s later that way (probe 69). */
+  function sendBurst(b) {
+    if (b !== burst || b.song !== songStarts) return Promise.resolve(null);
+    b.last = b.to;
+    b.sent = Date.now();
+    b.sending = true;
+    var sony = b.length && !b.exact;
+    aim(b.to, sony ? 0 : 155, b.exact);
+    note('SKIP to', b.to, sony ? '' : 'by Spotify');
+    function bySony() { return Promise.resolve(rawTime({ time: b.to, srcId: b.srcId })); }
+    var p = sony ? bySony() : command({ endpoint: 'seek_to', value: b.to }, true);
+    if (b.exact && b.length) p = p.catch(function (e) {
+      if (b !== burst || b.song !== songStarts) throw e;
+      log('Spotify did not go there, Sony does:', e.message);
+      b.exact = false;
+      aim(b.to, 0);
+      return bySony();
+    });
+    function over() { b.sending = false; if (b === burst) planBurst(b); }
+    return p.then(function (r) { over(); return r; }, function (e) { over(); throw e; });
+  }
+  function skipBy(by, sony) {
+    var now = Date.now(), b = burst, done = { result: 0, serviceType: SPOTIFY_SERVICE };
+    if (b && b.song === songStarts && (b.sending || now - Math.max(b.at, b.sent) < 1500)) {
+      b.at = now;
+      b.by += by;
+      if (b.base !== undefined) { placeBurst(b, untilNext(b)); planBurst(b); }
+      return Promise.resolve(done);
+    }
+    dropBurst();
+    b = burst = { song: songStarts, at: now, sent: now, by: by, length: songLength, sending: false };
+    skippedAt = now;
+    timeSure = timeResumed = false;
+    var where = player().catch(function () { return null; }), first = songLength > 0 ? Promise.resolve(sony()) : null;
+    if (first) first.catch(function () { if (burst === b) burst = null; });
+    return where.then(function (i) {
+      if (b !== burst || b.song !== songStarts) return first || done; /* Another song by now, or a place on the bar. */
+      var track = i && uriType(i.srcUri) === 'track';
+      if (!i || !(i.progressMs >= 0) || (!(i.durationMs > 0) && !(track && i.durationMs === 0))) { if (burst === b) burst = null; return first || sony(); }
+      songLength = b.length = i.durationMs;
+      b.srcId = i.srcId;
+      b.base = Math.floor(i.progressMs / 1000) * 1000;
+      var all = b.by;
+      b.by = by;
+      placeBurst(b, b.sent - Date.now());
+      if (!first && b.length) first = Promise.resolve(sony());
+      if (!first) first = sendBurst(b);
+      else b.last = b.to;
+      if (all !== by) { b.by += all - by; placeBurst(b, untilNext(b)); planBurst(b); }
+      return first;
+    });
+  }
+  /* To a place that is known already. It goes the same way as the skips, so that several soon after each other become one.
+     Spotify does it: it gets there to the millisecond, and Sony's own call only to the whole second (probe 73). */
+  function goToTime(ms) {
+    function go() {
+      var now = Date.now(), b = burst && burst.song === songStarts && burst.base !== undefined ? burst : null;
+      if (!b) { var sent = burst ? burst.sent : 0; dropBurst(); b = burst = { song: songStarts, sent: sent, sending: false }; }
+      b.at = now;
+      b.length = songLength;
+      b.base = ms;
+      b.by = 0;
+      b.last = undefined;
+      b.exact = true;
+      if (b.sending || now - b.sent < SETTLED) { placeBurst(b, untilNext(b)); planBurst(b); return null; }
+      clearTimeout(b.timer);
+      placeBurst(b, 0);
+      return sendBurst(b);
+    }
+    if (songLength > 0) return Promise.resolve(go());
+    var was = songStarts;
+    return player().then(function (i) {
+      if (!i || was !== songStarts) return null;
+      if (i.durationMs > 0) songLength = i.durationMs;
+      return go();
+    });
+  }
+  function watchSkips(media) {
+    var seek = media && media.SeekMedia, time = media && media.SetMediaTime;
+    if (typeof seek !== 'function' || typeof time !== 'function' || seek.__spcard) return;
+    rawTime = function (a) { return time.call(media, a); };
+    /* Music from USB and other services are left to Sony. */
+    function ours() { var t = path(menu, 'state.serviceType'); return t === undefined || t === SPOTIFY_SERVICE; }
+    function skip(a) {
+      var self = arguments;
+      function sony() { return seek.apply(media, self); }
+      return a && a.offset && ours() ? skipBy(a.offset, sony) : sony();
+    }
+    /* A place on the progress bar. */
+    function place(a) {
+      var self = arguments;
+      if (!ours()) return time.apply(media, self);
+      dropBurst();
+      if (a && a.time >= 0) aim(Math.floor(a.time / 1000) * 1000, songLength > 0 ? 0 : 155);
+      if (songLength > 0 || !a || !(a.time > 0)) return time.apply(media, self);
+      return player().catch(function () { return null; }).then(function (i) {
+        if (!i || i.durationMs !== 0 || uriType(i.srcUri) !== 'track') return time.apply(media, self);
+        return command({ endpoint: 'seek_to', value: a.time }, true).then(function () { return { result: 0, srcId: i.srcId, serviceType: SPOTIFY_SERVICE }; });
+      });
+    }
+    skip.__spcard = place.__spcard = true;
+    try { media.SeekMedia = skip; media.SetMediaTime = place; } catch (e) {}
+  }
+  /* Just after a song change Sony can still report how far the song before was. */
+  function songBefore(ms) { var since = Date.now() - startedAt; return since < S.second && ms > since + 1000; }
+  /* Reported times can be a little old or without their milliseconds. So only a later one counts, or one that is far off. */
+  function heardTime(ms, runs) {
+    if (typeof ms !== 'number' || !(ms >= 0)) return;
+    var now = songTime();
+    if (songBefore(ms)) ms = now;
+    if (Date.now() - toldAt < 500) runs = clock.runs;
+    /* While the player itself is asked, only its answers count: the page can still say the time from before a skip. */
+    if (Date.now() - polledAt < 2500 || Date.now() < aimUntil) { if (runs !== clock.runs) setClock(now, runs); return; }
+    if (timeSure || timeResumed ? farOff(ms, now) : now - ms > 1600 || ms - now > 1600) return movedTo(ms, runs);
+    if (!timeSure && !timeResumed && ms > now) setClock(ms, runs);
+    else if (runs !== clock.runs) setClock(now, runs);
+  }
+
+  /* Sony only has whole seconds, always rounded down, so a line could come up to a second late. But the player itself
+     goes on by one each second, and the moment it does is exact. So while the panel is open it is asked often enough to
+     catch that moment. Spotify's server is no help: just after a song starts it is up to 0.6 s ahead of the sound. */
+  var tickTimer = null, tickAt = 0, tickRun = 0;
+  function followTime() {
+    if (tickTimer && Date.now() - tickAt < 5000) return;
+    if (tickTimer) { note('lyrics: the player did not answer, asked again'); clearTimeout(tickTimer); }
+    var was = null, run = ++tickRun, count = 0;
+    note('lyrics: following the time');
+    function again(ms) { if (run === tickRun) { tickAt = Date.now(); tickTimer = setTimeout(look, ms); } }
+    function heard(i) {
+      if (run !== tickRun) return;
+      if (Date.now() < aimUntil) { was = null; return again(100); }
+      var got = Date.now(), ms = i && i.srcUri === playing ? i.progressMs : -1, before = was, now = songTime();
+      was = null;
+      if (!(ms >= 0) || songBefore(ms)) return again(200);
+      polledAt = got;
+      var plays = !!i.isPlaying, late = got - toldAt < 500; /* Just after a press the player can still say the old state. */
+      if (!plays && !late && !timeSure && !timeResumed) {
+        if (clock.runs || now < ms || now >= ms + 1000) setClock(Math.max(ms, Math.min(ms + 999, now)), false);
+        return again(200);
+      }
+      if ((timeSure || timeResumed) && farOff(ms, now)) movedTo(ms, late ? clock.runs : plays);
+      else if (!late && plays !== clock.runs) { if (plays) timeResumed = !timeWhole; setClock(now, plays); }
+      if (!clock.runs || !plays) return again(late ? 50 : 200);
+      if (timeResumed) return again(400);
+      was = { ms: ms, at: got };
+      if (before && ms - before.ms === 1000 && got - before.at < 250) {
+        var at = ms + (got - before.at) / 2, off = at - now, close = clock.runs && Math.abs(off) < 100;
+        setClock(close ? now + off / 3 : at, true);
+        timeSure = true;
+        timeResumed = false;
+        if (!close || count++ % 5 === 0) note('lyrics: at', Math.round(at), close ? 'off by' : 'corrected by', Math.round(off));
+        was = null;
+        return again(close ? 1700 : 600);
+      }
+      if (!timeSure && farOff(ms, now)) movedTo(ms, true); /* Moved in the song. */
+      again(50);
+    }
+    function look() {
+      if (!lyricsOpen || !view) { tickTimer = null; return; }
+      if (Date.now() < aimUntil) { was = null; return again(100); } /* Between a skip and its end the player says old times. */
+      player().then(heard).catch(function (e) { log('lyrics, time:', e.message); again(S.second); });
+    }
+    tickAt = Date.now();
+    again(0);
+  }
+
+  /* What Sony's page says when it is drawn. It is drawn for other reasons too, and then its time is an old one. */
+  var pageSaid = { view: null, ms: 0, runs: false };
+  function pageTime(v, ms, runs) {
+    var was = pageSaid;
+    pageSaid = { view: v, ms: ms, runs: runs };
+    if (was.view !== v && ms >= 0) { note('lyrics: player opened, page says', ms, 'counted', Math.round(songTime())); if ((timeSure || timeResumed) && !farOff(ms, songTime())) return; return setClock(songBefore(ms) ? songTime() : ms, runs); }
+    if (was.runs !== runs && Date.now() - toldAt >= 500) { if (runs && !clock.runs) timeResumed = !timeWhole; if (runs !== clock.runs) setClock(songTime(), runs); }
+    if (was.ms !== ms) heardTime(ms, runs);
+  }
+
+  function readLyrics(d) {
+    var l = path(d, 'lyrics') || {}, synced = l.syncType === 'LINE_SYNCED' || l.syncType === 'SYLLABLE_SYNCED';
+    var lines = (l.lines || []).map(function (x) { return { at: Number(x.startTimeMs) || 0, text: String(x.words || '').trim() || '\u266a' }; });
+    function melody(n) { return lines[n] && lines[n].text === '\u266a'; }
+    while (melody(lines.length - 1) && (!synced || lines.length === 1 || melody(lines.length - 2))) lines.pop();
+    /* Spotify marks a melody between the lines, but not the one before the first. */
+    if (synced && lines.length && !melody(0) && lines[0].at >= 4000) lines.unshift({ at: 0, text: '\u266a' });
+    return { state: lines.length ? 'ready' : 'none', synced: synced, lines: lines, by: l.providerDisplayName || l.provider || '', tops: [], highs: [], sized: 0, fades: {}, drawn: {} };
+  }
+  function askLyrics() {
+    var uri = playing, l = lyrics[uri];
+    if (!uri || (l && l.state !== 'failed')) return drawLyrics();
+    if (uriType(uri) !== 'track') { lyrics[uri] = { state: 'none' }; return drawLyrics(); }
+    lyrics[uri] = { state: 'loading' };
+    lyricsKept.push(uri);
+    if (lyricsKept.length > 20) delete lyrics[lyricsKept.shift()];
+    drawLyrics();
+    authed(function (t) { return spotify(LYRICS + uri.split(':').pop() + '?format=json&vocalRemoval=false&market=from_token', t); }).then(readLyrics, function (e) {
+      if (e.status !== 404) log('lyrics:', e.message);
+      return { state: e.status === 404 ? 'none' : 'failed' };
+    }).then(function (l) { lyrics[uri] = l; drawLyrics(); });
+  }
+
+  /* The height for the lines. Lyrics without times leave room for a note about that below them. */
+  function linesHeight(l) { return PANEL.height - 2 * PANEL.edge - (l && l.state === 'ready' && !l.synced ? 36 : 0); }
+  function lineNow() {
+    var l = lyrics[playing], at = -1, ms = songTime() + EARLY;
+    if (l && l.synced) for (var n = 0; n < l.lines.length && l.lines[n].at <= ms; n++) at = n;
+    if (l && l.synced && l.lines[l.lit] && at === l.lit - 1 && ms > l.lines[l.lit].at - STAY) return l.lit;
+    if (l) l.lit = at;
+    return at;
+  }
+  /* During a melody three notes light up one after the other, until the next line. */
+  function notesNow() {
+    var l = lyrics[playing], n = lineNow(), x = n >= 0 && l.lines[n];
+    if (!x || x.text !== '\u266a') return 0;
+    var end = l.lines[n + 1] ? l.lines[n + 1].at : path(view, 'props.global.durationMs') || 0;
+    return end > x.at ? Math.max(1, Math.min(3, 1 + Math.floor(3 * (songTime() + EARLY - x.at) / (end - x.at)))) : 3;
+  }
+  /* Lines fade out towards the edge of the panel and in again, by where they are at that moment. The console does that by
+     itself while the lines move, without the script. Where a line is, is known once it has been drawn. */
+  var FADE = 24;
+  function fadeOf(l, n) {
+    var top = l.tops[n], high = l.highs[n], room = linesHeight(l);
+    if (top === undefined || !(high > 0) || high > room - 10) return 1;
+    /* The same one again when only the look of the line changed, so that the console keeps what it is moving. */
+    var key = n + ' ' + [top, high];
+    return l.fades[key] || (l.fades[key] = scroll.y.interpolate({ inputRange: [-top - FADE, -top - 2, room - top - high + 2, room - top - high + FADE], outputRange: [0, 1, 1, 0], extrapolate: 'clamp' }));
+  }
+  /* What the panel and the button show, to draw them only when that changed. */
+  function panelNow() { return lyricsOpen && view && forSpotify(view) ? [playing, (lyrics[playing] || {}).state, lineNow(), notesNow(), (lyrics[playing] || {}).sized, picking.on, picking.on && shownLine()].join(' ') : ''; }
+  function micNow() {
+    if (!panelLayer) return '';
+    if (lyricsOpen) return 'hide';
+    var l = lyrics[playing];
+    return l && (l.state === 'ready' || l.state === 'loading') ? 'show' : '';
+  }
+  function micLive() { return micNow() + (canPick() ? ' pick' : '') + (picking.on || spotFocus ? ' picking' : ''); }
+
+  /* ---- Picking a line: Right on the lyrics button goes into the lyrics, X lets the song go on from that line ----
+     The focus itself goes to an unseen place on top of the button, and the card moves the mark from line to line. Tried on
+     13.60: with that place in the panel the PS5 closed the whole card at Circle, whatever the answer was, because the panel
+     is beside Sony's card and not in it (115). With the handlers around the button instead, the PS5 moved the focus down
+     all the same (116), and with them on the place itself, too (117). See `pickPlace` for what keeps it there.
+     `at`: the line with the mark. `reached`: the place got the focus. `pressed`: X was pressed, and the focus goes to the
+     play button as soon as it is let go. It also goes there without a press for `IDLE` seconds. */
+  var IDLE = 10, NOT_PICKING = { on: false, row: null, song: '', at: 0, pressed: false, reached: false, ended: false, tries: 0, timer: null }, picking = NOT_PICKING;
+  var pickSpot = null, spotFocus = false, micButton = null;
+  function canPick() { var l = lyrics[playing]; return !!(lyricsOpen && view && panelLayer && l && l.state === 'ready' && (l.synced || endOf(l) > 0)); }
+  /* Lyrics without times have no line to pick. There, up and down only move the text, and no line stands out. */
+  function onlyMoves() { var l = lyrics[playing]; return !!l && !l.synced; }
+  function shownLine() { return picking.on ? picking.at : lineNow(); }
+  function pickSound(id) { try { NativeLib.SystemSoundPS.playByID(id); } catch (e) {} }
+  function pickAgain() { clearTimeout(picking.timer); picking.timer = setTimeout(function () { note('lyrics: no press, to the play button'); leaveLyrics('play'); }, IDLE * S.second); }
+  function showPick() { try { scrollLyrics(); drawLyrics(); } catch (e) { log('lyrics, picking:', e.message); } }
+  /* The player's own way to give the play button the focus: it does so when it is drawn and `initialFocus` is set. */
+  function toPlay(row, tries) {
+    try { if (row && 'initialFocus' in row) { row.initialFocus = true; row.forceUpdate(); row.initialFocus = false; } } catch (e) { log('play button:', e.message); }
+    setTimeout(function () {
+      if (!(micFocus || spotFocus) || !view || picking.on) return;
+      if (tries < 3) return toPlay(row, tries + 1);
+      log('play button: did not get the focus');
+    }, 150);
+  }
+  function enterLyrics(row) {
+    if (picking.on || !canPick()) return;
+    var me = picking = { on: true, row: row, song: playing, at: onlyMoves() ? topLine(lyrics[playing]) : Math.max(0, lineNow()), pressed: false, reached: false, ended: false, tries: 0, timer: null };
+    note('PRESS into the lyrics, line', picking.at);
+    pickSound('psfx_focus_move');
+    pickAgain();
+    showPick();
+    (function focus() {
+      if (picking !== me || me.reached) return;
+      if (me.tries++ === 4) { log('lyrics: the place on the button did not get the focus'); return leaveLyrics(''); }
+      try { if (pickSpot) pickSpot.focus(); } catch (e) { log('lyrics, focus:', e.message); }
+      setTimeout(focus, 120);
+    })();
+  }
+  /* `to`: 'play', 'mic' or '' for nowhere, when the focus is somewhere else already. */
+  function leaveLyrics(to) {
+    var row = picking.row, l = lyrics[playing];
+    if (!picking.on) return;
+    clearTimeout(picking.timer);
+    /* The text stays where the user left it, and goes on with the song from there. */
+    if (l && !l.synced && picking.song === playing) l.byHand = Math.min(endOf(l), topOf(l, picking.at)) - songTop(endOf(l));
+    picking = NOT_PICKING;
+    showPick();
+    if (!view || !(micFocus || spotFocus)) return;
+    if (to === 'play') toPlay(row, 1);
+    if (to === 'mic') try { if (micButton) micButton.focus(); } catch (e) { log('lyrics button:', e.message); }
+  }
+  /* Circle in the lyrics: one step back, so they close and the player stays. A moment later, so that the place with the
+     focus is still there while the PS5 deals with this press. */
+  function backInLyrics() {
+    if (!picking.on) return false;
+    var me = picking;
+    setTimeout(function () {
+      if (picking !== me) return;
+      pickSound('psfx_cancel');
+      leaveLyrics('mic');
+      lyricsOpen = false;
+      note('Circle: lyrics off');
+      drawLyrics();
+    }, 30);
+    return true;
+  }
+  function pickStep(by, again) {
+    var l = lyrics[playing], to = shownLine() + by;
+    pickAgain();
+    if (!l || to < 0 || to >= l.lines.length || (!l.synced && to > lastTop(l))) {
+      if (l && !l.synced && !(again && picking.ended)) makeWave(by);
+      picking.ended = true;
+      return pickSound('psfx_cannot_move_focus');
+    }
+    picking.ended = false;
+    picking.at = to;
+    pickSound('psfx_focus_move');
+    showPick();
+  }
+  /* The song goes on from the line, and the focus goes to the play button. If it went there while X is still down, letting
+     go could pause the song. In case the PS5 does not tell, it goes there after a moment. */
+  function pickPress() {
+    var l = lyrics[playing], me = picking, at = Math.max(0, shownLine()), x = l && l.lines[at];
+    if (onlyMoves()) return pickAgain();
+    if (!x || me.pressed) return;
+    note('PRESS line', at, 'at', x.at);
+    me.pressed = true;
+    goToTime(x.at).catch(function (e) { log('lyrics, jump:', e.message); });
+    setTimeout(function () { pickRelease(me); }, 400);
+  }
+  function pickRelease(me) { if (picking === me && me.pressed) leaveLyrics('play'); }
+  function isRepeat(e) { return !!e && (e.repeat || e.keyEventType === 'Repeat'); }
+  /* The place on top of the button. It takes the focus only while a line is picked, and until the focus is gone from it.
+     The answer true means "done here", but it does not keep the focus in place: the PS5 still went down to Next up (117 on
+     13.60). `canMove...` does that, and Sony uses both together. Keys without a handler go on to Sony's player. */
+  function pickPlace() {
+    var keys = {};
+    function key(name, run) { keys['on' + name + 'KeyDown'] = function (e) { try { if (picking.on) run(e); } catch (x) { log('lyrics, key:', x.message); } return true; }; }
+    key('Up', function (e) { pickStep(-1, isRepeat(e)); });
+    key('Down', function (e) { pickStep(1, isRepeat(e)); });
+    key('Right', function () {});
+    key('Enter', function (e) { if (!isRepeat(e)) pickPress(); });
+    keys.onEnterKeyUp = function () { var me = picking; if (me.pressed) setTimeout(function () { pickRelease(me); }, 30); return true; };
+    key('Left', function (e) { var me = picking; if (!isRepeat(e)) setTimeout(function () { if (picking === me) { pickSound('psfx_focus_move'); leaveLyrics('mic'); } }, 30); });
+    return element(NativeLib.View, Object.assign(keys, {
+      key: 'spot', testID: 'spcard-lyrics-spot', ref: function (x) { pickSpot = x; }, focusable: picking.on || spotFocus, accessibilityLabel: 'Lyrics',
+      focusCustomSettings: { canMoveUp: false, canMoveDown: false, canMoveLeft: false, canMoveRight: false, focusStyle: 'none' },
+      style: { position: 'absolute', left: 0, top: 0, width: 72, height: 72 },
+      onFocus: function () { spotFocus = true; picking.reached = picking.on; },
+      /* Not by us: Sony gave the focus to something else, as when a message comes up. */
+      onBlur: function () { var me = picking; spotFocus = false; setTimeout(function () { if (picking === me && !spotFocus) leaveLyrics(''); drawLyrics(); }, 150); }
+    }));
+  }
+
+  function drawLyrics() {
+    if (picking.on && (picking.song !== playing || !canPick())) return leaveLyrics('play'); /* Draws, too. */
+    if (micFocus && !micNow()) { micFocus = false; toTop(); } /* The button goes away, so the focus leaves it first. */
+    parts.slice().forEach(function (p) {
+      var live = p.props.live;
+      try { if ((live === panelNow || live === micLive) && p.shown !== live()) p.forceUpdate(); } catch (e) { log('lyrics:', e.message); }
+    });
+    try { moveCard(); } catch (e) { log('lyrics, card:', e.message); }
+    if (lyricsOpen && view && !stepTimer) stepLyrics();
+  }
+  function stepLyrics() {
+    stepTimer = null;
+    if (!lyricsOpen) return;
+    if (view) followTime();
+    if (!view) return drawLyrics(); /* The player was closed, and the panel goes with it. */
+    var l = lyrics[playing], next = l && l.synced && clock.runs && l.lines[lineNow() + 1], wait = 0.15 * S.second;
+    if (next) wait = Math.max(10, Math.min(wait, next.at - EARLY - songTime() + 5));
+    stepTimer = setTimeout(stepLyrics, wait);
+    try { scrollLyrics(); drawLyrics(); } catch (e) { log('lyrics:', e.message); }
+  }
+  function topOf(l, n) { return l.tops[n] !== undefined ? l.tops[n] : n * (LINE + LINE_GAP); }
+  /* How far the lines can go up, and the first line that is at the top then. */
+  function endOf(l) { return Math.max(0, topOf(l, l.lines.length) + LINE - linesHeight(l)); }
+  function lastTop(l) { var n = 0, end = endOf(l); while (n < l.lines.length && topOf(l, n) < end) n++; return n; }
+  /* Lyrics without times glide along with the song, plus what the user moved them (`byHand`). The console does that by
+     itself. It is planned for `GLIDE` at a time and only planned anew when the song is really somewhere else, more than
+     `OFF` away. They only stand on whole pixels: the user saw the letters flicker (120 on 13.60), most likely because they
+     were drawn between two pixels all the time. Going on line by line instead looked odd to them (122). */
+  var GLIDE = 20000, OFF = 60;
+  function songTop(end) { var length = path(view, 'props.global.durationMs'); return length > 1000 ? Math.min(1, songTime() / length) * end : 0; }
+  function glide(l, end, fresh) {
+    var A = NativeLib.Animated, now = Date.now(), length = path(view, 'props.global.durationMs'), d = fresh ? null : scroll.drift;
+    function inside(x) { return Math.max(0, Math.min(end, x)); }
+    var at = inside(songTop(end) + (l.byHand || 0)), is = d ? inside(d.from + (now - d.at) * d.rate) : at, far = !fresh && (!d || Math.abs(at - is) > OFF);
+    if (d && !far && d.runs === clock.runs && Math.abs(d.end - end) < 2 && now < d.until) return;
+    var from = far ? at : is, rate = clock.runs && length > 1000 ? end / length : 0, start = Math.round(from);
+    function go(ms) {
+      var way = Math.round(inside(from + rate * ms)) - start;
+      return A.timing(scroll.y, { toValue: -(start + way), duration: ms, easing: function (t) { return way ? (Math.round(inside(from + rate * ms * t)) - start) / way : t; }, useNativeDriver: true });
+    }
+    scroll.y.stopAnimation();
+    if (!far) scroll.y.setValue(-start);
+    scroll.drift = { from: from, at: now + (far ? 350 : 0), rate: rate, runs: clock.runs, end: end, until: clock.runs ? now + GLIDE - 500 : Infinity };
+    var there = far && A.timing(scroll.y, { toValue: -start, duration: 350, useNativeDriver: true });
+    if (there) A.sequence([there].concat(rate ? go(GLIDE - 350) : [])).start();
+    else if (rate) go(GLIDE).start();
+  }
+  /* The line nearest to the top, to go on from there by hand. */
+  function topLine(l) {
+    var end = endOf(l), last = lastTop(l), at = Math.max(0, Math.min(end, songTop(end) + (l.byHand || 0))), n = 0;
+    while (n < last && Math.abs(Math.min(end, topOf(l, n + 1)) - at) <= Math.abs(topOf(l, n) - at)) n++;
+    return n;
+  }
+  /* No further: a small wave runs through the lines, away from that end. `wave` goes from 0 to 1 at the last line and to
+     -1 at the first, and each line has its own share of it, later and smaller the further away it is. Once for a held
+     button. */
+  var WAVE = 7, WAVE_HIGH = 9, wave = null;
+  function waveOf(l, n) {
+    var x = [], y = [];
+    if (!wave) wave = new NativeLib.Animated.Value(0);
+    function bump(away, sign) {
+      var i, t;
+      if (away >= WAVE) return;
+      for (i = 0; i <= 8; i++) {
+        t = sign < 0 ? 8 - i : i;
+        x.push(sign * (0.02 + away * 0.08 + t * 0.06));
+        y.push(-sign * WAVE_HIGH * (1 - away / WAVE) * (1 - Math.cos(t * Math.PI / 4)) / 2);
+      }
+    }
+    bump(n, -1);
+    bump(l.lines.length - n, 1);
+    return x.length ? wave.interpolate({ inputRange: x, outputRange: y, extrapolate: 'clamp' }) : 0;
+  }
+  function makeWave(by) {
+    if (!wave) return;
+    wave.stopAnimation();
+    wave.setValue(0);
+    NativeLib.Animated.timing(wave, { toValue: by, duration: 900, easing: function (t) { return t; }, useNativeDriver: true }).start();
+  }
+  /* The line that is sung stays in the upper part of the panel. */
+  function scrollLyrics() {
+    var l = lyrics[playing], to = 0;
+    if (!scroll.y || !l || l.state !== 'ready') return;
+    var fresh = scroll.song !== playing || scroll.view !== view, end = endOf(l), hand = picking.on && picking.song === playing;
+    if (!l.synced) {
+      if (l.tops[l.lines.length] === undefined) return;
+      if (fresh && !hand) l.byHand = 0;
+      if (!hand) {
+        scroll.song = playing;
+        scroll.view = view;
+        scroll.to = -1;
+        return glide(l, end, fresh);
+      }
+      scroll.drift = null;
+      to = Math.min(end, topOf(l, picking.at));
+    } else to = Math.min(end, Math.max(0, topOf(l, Math.max(0, shownLine())) - PANEL.above));
+    if (!fresh && Math.abs(to - scroll.to) < 1) return;
+    scroll.song = playing;
+    scroll.view = view;
+    scroll.to = to;
+    scroll.y.stopAnimation();
+    if (fresh) return scroll.y.setValue(-to);
+    NativeLib.Animated.timing(scroll.y, { toValue: -to, duration: 350, useNativeDriver: true }).start();
+  }
+
+  function pressLyrics() {
+    if (picking.on) return pickPress(); /* The focus is still on the button. */
+    lyricsOpen = !lyricsOpen;
+    scroll.song = '';
+    note('PRESS lyrics', lyricsOpen ? 'on' : 'off');
+    askLyrics();
+  }
+  /* A copy of Sony's "..." button, in the free place to the right of it. */
+  function lyricsButton(more, controls) {
+    var now = micNow();
+    if (!now) return null;
+    var place = { testID: 'spcard-lyrics-place', style: { position: 'absolute', left: 829.6, top: 0, width: 72, height: 72 } };
+    if (canPick()) place.onRightKeyDown = function (e) { if (!isRepeat(e)) enterLyrics(controls); return true; };
+    return element(NativeLib.View, place, [ReactLib.createElement(more.type, Object.assign({}, more.props, {
+      key: 'button', ref: function (x) { micButton = x; }, testID: 'spcard-lyrics-button', icon: 'singstar_mic', iconFilterColor: now === 'hide' ? GREEN : undefined, invertedIconFilterColor: now === 'hide' ? '#12833a' : undefined, disabled: false, focusable: true, accessibilityLabel: now === 'hide' ? 'Hide lyrics' : 'Show lyrics',
+      onPress: pressLyrics, onFocus: function () { micFocus = true; }, onBlur: function () { micFocus = false; }
+    })), pickPlace()]);
+  }
+  /* An error while something is drawn would take Sony's whole card down, with its button in the Control Center. Around
+     the panel it only closes the panel. */
+  var Safe = null;
+  function safely(inside) {
+    if (!Safe) {
+      Safe = function (props) { var me = ReactLib.Component.call(this, props) || this; me.state = { failed: false }; return me; };
+      Safe.prototype = Object.create(ReactLib.Component.prototype);
+      Safe.prototype.constructor = Safe;
+      Safe.getDerivedStateFromError = function () { return { failed: true }; };
+      Safe.prototype.componentDidCatch = function (e) { log('lyrics panel:', e && e.message); lyricsOpen = false; drawLyrics(); };
+      Safe.prototype.render = function () { return this.state.failed ? null : this.props.children; };
+    }
+    return element(Safe, {}, inside);
+  }
+  function drawPanel() {
+    try { return lyricsPanel(); } catch (e) { log('lyrics panel:', e.message); return null; }
+  }
+  function lyricsPanel() {
+    if (!panelNow()) return null;
+    var l = lyrics[playing] || { state: 'loading' }, A = NativeLib.Animated, inside;
+    if (!scroll.y) scroll.y = new A.Value(0);
+    /* Sony's Text throws at any size that is not one of its own, and that takes the whole card down. */
+    var sizes = NativeLib.FontSizePS;
+    function text(key, words, more) { return element(NativeLib.Text, { key: key, style: Object.assign({ fontSize: sizes.SizeLarge, fontWeight: 'bold', marginBottom: LINE_GAP, color: '#ffffff' }, more) }, words); }
+    if (l.state !== 'ready') inside = text('none', l.state === 'loading' ? '' : l.state === 'failed' ? 'Could not load the lyrics.' : uriType(playing) === 'episode' ? 'This is a podcast. Lyrics are not supported.' : 'No lyrics for this song.', { opacity: 0.6 });
+    else {
+      var now = lineNow(), picked = picking.on && l.synced ? Math.max(0, shownLine()) : -1;
+      /* React leaves a line alone when it gets the same element again. */
+      var row = function (n, look, draw) {
+        var on = n === picked, key = n + ' ' + look + (on ? ' picked ' : ' ') + [l.tops[n], l.highs[n]];
+        return l.drawn[key] || (l.drawn[key] = element(A.View, { key: 'l' + n, style: Object.assign({ marginBottom: LINE_GAP, opacity: fadeOf(l, n) }, !l.synced && { transform: [{ translateY: waveOf(l, n) }] }), onLayout: function (e) {
+          var at = e.nativeEvent.layout;
+          if (l.tops[n] === at.y && l.highs[n] === at.height) return;
+          l.tops[n] = at.y; l.highs[n] = at.height; l.sized++;
+        } }, on ? [element(NativeLib.View, { key: 'mark', testID: 'spcard-lyrics-mark', style: { position: 'absolute', left: -16, right: -16, top: -7, bottom: -7, borderRadius: 10, backgroundColor: 'rgba(255, 255, 255, 0.18)' } }), draw()] : draw()));
+      };
+      inside = l.lines.map(function (x, n) {
+        var look = !l.synced ? 0.9 : n === now || n === picked ? 1 : 0.4;
+        if (!l.synced || x.text !== '\u266a') return row(n, look, function () { return text('text', x.text, { opacity: look, marginBottom: 0 }); });
+        var lit = n === now ? notesNow() : 0;
+        return row(n, 'notes ' + lit, function () {
+          return element(NativeLib.View, { testID: 'spcard-melody', style: { flexDirection: 'row' } }, [1, 2, 3].map(function (k) { return text('n' + k, '\u266a', { marginRight: 14, marginBottom: 0, opacity: k <= lit ? 1 : 0.4 }); }));
+        });
+      });
+      inside.push(row(l.lines.length, 'by', function () { return text('text', l.by ? 'Lyrics: ' + l.by : '', { fontSize: sizes.SizeXSmall, fontWeight: 'normal', opacity: 0.4, marginBottom: 0 }); }));
+      inside = element(A.View, { key: playing, style: { transform: [{ translateY: scroll.y }] } }, inside);
+    }
+    var unsynced = l.state === 'ready' && !l.synced ? element(NativeLib.View, { key: 'unsynced', testID: 'spcard-lyrics-unsynced', style: { position: 'absolute', left: PANEL.edge, bottom: 24, width: PANEL.width - 2 * PANEL.edge } },
+      text('unsynced', picking.on ? 'Not synced, move them with up and down' : 'Lyrics available, but not synced', { fontSize: sizes.SizeXSmall, fontWeight: 'normal', opacity: 0.6, marginBottom: 0 })) : null;
+    return safely(element(NativeLib.View, { testID: 'spcard-lyrics', lightMat: 'auto', style: { position: 'absolute', left: PANEL.left, bottom: PANEL.bottom, width: PANEL.width, height: PANEL.height, borderRadius: 16, backgroundColor: 'rgba(8, 10, 15, 1.0)' } },
+      [element(NativeLib.View, { key: 'lines', style: { position: 'absolute', left: PANEL.edge, top: PANEL.edge, width: PANEL.width - 2 * PANEL.edge, height: linesHeight(l) } }, inside), unsynced]));
+  }
+  function moveBy() { return panelNow() ? Math.max(0, cardMove.left - CARD_ROOM) : 0; }
+  /* Sony's card, moved to the left by `cardMove.by`. It is there at once, so that the focus finds everything in its place;
+     that it glides is only drawn, inside of it. */
+  function placeCard(card) {
+    var flat = NativeLib.StyleSheet.flatten, left = (flat(card.props.style) || {}).left, inside = card.props.children, look;
+    cardMove.left = left >= 0 ? left : CARD_ROOM;
+    cardMove.by = moveBy();
+    PANEL.left = cardMove.left - cardMove.by + CARD + CARD_GAP;
+    if (!cardMove.x) cardMove.x = new NativeLib.Animated.Value(0);
+    look = inside && inside.props && flat(inside.props.style);
+    if (look && Array.isArray(look.transform)) inside = withProps(inside, { style: Object.assign({}, look, { transform: look.transform.concat({ translateX: cardMove.x }) }) });
+    return withProps(card, { style: [card.props.style, { left: cardMove.left - cardMove.by }], children: inside });
+  }
+  function moveCard() {
+    var from = cardMove.by, to = moveBy();
+    if (!cardMove.draw || !cardMove.x || from === to) return;
+    note('lyrics: the card moves from', cardMove.left - from, 'to', cardMove.left - to);
+    cardMove.x.stopAnimation();
+    cardMove.x.setValue(to - from);
+    cardMove.draw(function (n) { return n + 1; });
+    NativeLib.Animated.timing(cardMove.x, { toValue: 0, duration: 250, useNativeDriver: true }).start();
+  }
+  /* The player's screen is cut off at the edge of the card (tried on 13.60). The card itself is a popup on a layer as big
+     as the screen, and there the panel stands next to it. */
+  function addPanelLayer(x) {
+    var memo = x && x.PopupBaseMat && x.default, real = memo && memo.type;
+    if (typeof real !== 'function' || real.__spcard) return;
+    function popupWithPanel(props) {
+      var again = ReactLib.useState(0)[1], r = real.apply(this, arguments);
+      if (!props || props.menuWidth !== CARD) return r;
+      if (!props.showPopup) { if (cardMove.draw === again) cardMove.draw = null; return r; }
+      try {
+        return change(r, /^fc-popup$/, function (card) {
+          if (cardMove.draw !== again) { cardMove.draw = again; cardMove.by = 0; }
+          return [placeCard(card), part(drawPanel, undefined, 0, null, panelNow)];
+        });
+      } catch (e) { log('lyrics:', e.message); return r; }
+    }
+    popupWithPanel.__spcard = true;
+    memo.type = popupWithPanel;
+    panelLayer = memo.type === popupWithPanel;
+    log('place for the lyrics', panelLayer ? 'found' : 'cannot be used');
+  }
+  function lyricsTime(v) {
+    var g = v.props && v.props.global;
+    if (g && forSpotify(v) && (!g.srcUri || g.srcUri === playing)) pageTime(v, g.progressMs, !!g.isPlaying);
+  }
+
   function addPlus(Player, sure) {
     var proto = Player && Player.prototype, real = proto && proto.render;
     if (typeof real === 'function' && typeof proto.createContextMenuItems === 'function') findPlayer(proto);
@@ -2086,9 +2763,10 @@
     proto.render = function () {
       var r = real.apply(this, arguments);
       if (!this.props || this.props.serviceType !== SPOTIFY_SERVICE) return r;
+      var me = this;
       return change(r, /^playback-controls-volume-slider$/, function (row) {
         var all = [].concat(row.props.children), more = all.filter(function (x) { return x && x.props && x.props.testID === 'more-options-button'; })[0];
-        return more ? withProps(row, { children: all.concat(part(function () { return plusButton(more); }, undefined, 0, null, plusNow)) }) : row;
+        return more ? withProps(row, { children: all.concat(part(function () { return lyricsButton(more, me); }, undefined, 0, null, micLive), part(function () { return plusButton(more); }, undefined, 0, null, plusNow)) }) : row;
       });
     };
     proto.render.__spcard = true;
@@ -2696,7 +3374,8 @@
     { key: 'keepSearch', name: 'Keep search results', text: 'For 10 minutes after closing Music' },
     { key: 'playlistControl', name: 'Playlist control', text: 'Options menu: add songs and albums to playlists, remove songs' },
     { key: 'playstation', name: 'PlayStation playlists', text: 'Featured on PlayStation and Gaming music rows', on: true, late: true },
-    { key: 'podcasts', name: 'Podcasts', text: 'In rows like Recently played.\nOff: only in Your Episodes', on: true, late: true }
+    { key: 'podcasts', name: 'Podcasts', text: 'In rows like Recently played.\nOff: only in Your Episodes', on: true, late: true },
+    { key: 'lyrics', name: 'Always show lyrics', text: 'The player opens with the lyrics on' }
   ];
   /* `late`: the rows only change at the next opening, and the text says so while there is something to see then.
      `before`: how a changed one was when Music was opened. */
@@ -2725,6 +3404,7 @@
     log('setting', s.key, prefs[s.key] ? 'on' : 'off');
     if (s.key === 'playstation' && prefs[s.key]) refreshShelves().catch(function (e) { log('refresh:', e.message); });
     if (s.key === 'playlistControl' && prefs[s.key]) ownLists();
+    if (s.key === 'lyrics' && !prefs[s.key]) lyricsOpen = false; /* Else it would stay as the last player had it. */
     showSmart();
     return local('/settings', JSON.stringify(prefs)).then(function (r) { if (!r.ok) throw new Error('not saved'); }).catch(function (e) { log('settings:', e.message); tell('Could not save the setting.'); });
   }
@@ -3311,6 +3991,8 @@
     var proto = x && x.BasePlayer && x.BasePlayer.prototype, real = proto && proto.emit;
     if (typeof real !== 'function' || real.__spcard) return;
     proto.emit = function (name, data) { 
+      /* Between a skip and its end the player still says old times, and the progress bar would jump back. */
+      if (name === 'progress' && data && data.serviceType === SPOTIFY_SERVICE && data.progressMs !== undefined && Date.now() < aimUntil) data = Object.assign({}, data, { progressMs: Math.round(songTime()) });
       var r = real.call(this, name, fillInfo(data));
       if (data && data.serviceType === SPOTIFY_SERVICE) speaker = this;
       try { onPlayerEvent(name, data); } catch (e) { log('next songs:', e.message); }
@@ -3344,7 +4026,7 @@
       }
       return lost.song.then(function (song) {
         if (!song) return i;
-        if (!playing) playing = song.srcUri;
+        if (!playing) { playing = song.srcUri; if (view) askLyrics(); }
         return Object.assign({}, i, song);
       });
     });
@@ -3375,7 +4057,7 @@
     } });
     if (!React || !styles) return false;
     ReactLib = React;
-    for (var n in c) try { if (c[n] && c[n].exports) { watchPage(c[n].exports); fillEvents(c[n].exports); addQueueItem(c[n].exports.default); addTileQueueItem(c[n].exports.default); addTileArtist(c[n].exports.default); addSmartIcon(c[n].exports); addSmartEntry(c[n].exports); addPlayingMark(c[n].exports.default); addSmallMark(c[n].exports.default); addPlus(c[n].exports.default); keepMiniPlayer(c[n].exports.default); } } catch (e) {}
+    for (var n in c) try { if (c[n] && c[n].exports) { watchPage(c[n].exports); fillEvents(c[n].exports); addQueueItem(c[n].exports.default); addTileQueueItem(c[n].exports.default); addTileArtist(c[n].exports.default); addSmartIcon(c[n].exports); addSmartEntry(c[n].exports); addPlayingMark(c[n].exports.default); addSmallMark(c[n].exports.default); addPlus(c[n].exports.default); addPanelLayer(c[n].exports); keepMiniPlayer(c[n].exports.default); } } catch (e) {}
     var create = styles.create;
     function watched(o) {
       if (o && o.fcMusic && o.connectionStatus && loading.length) loading[loading.length - 1].music = true;
@@ -3390,7 +4072,7 @@
         var me = { music: false };
         loading.push(me);
         try { var r = make.apply(this, arguments); } finally { loading.pop(); }
-        try { watchPage(module.exports); fillEvents(module.exports); addQueueItem(module.exports.default); addTileQueueItem(module.exports.default); addTileArtist(module.exports.default); addSmartIcon(module.exports); addSmartEntry(module.exports); addPlayingMark(module.exports.default); addSmallMark(module.exports.default); addPlus(module.exports.default); keepMiniPlayer(module.exports.default); } catch (e) {}
+        try { watchPage(module.exports); fillEvents(module.exports); addQueueItem(module.exports.default); addTileQueueItem(module.exports.default); addTileArtist(module.exports.default); addSmartIcon(module.exports); addSmartEntry(module.exports); addPlayingMark(module.exports.default); addSmallMark(module.exports.default); addPlus(module.exports.default); addPanelLayer(module.exports); keepMiniPlayer(module.exports.default); } catch (e) {}
         if (me.music) {
           try { module.exports.default = withoutPsn(module.exports.default, React); log('music page opens without PSN'); }
           catch (e) { log('music page:', e.message); }
@@ -3414,6 +4096,7 @@
     var plays = playHook = wrapPlay(nm && nm.VshNMMediaModule);
     wrapBack(nm && nm.VshNMMediaModule);
     fillPlayInfo(nm && nm.VshNMMediaModule);
+    watchSkips(nm && nm.VshNMMediaModule);
     log('installed, token hook', ok ? 'ok' : 'MISSING', 'play hook', plays ? 'ok' : 'MISSING', 'page hook', page ? 'ok' : 'MISSING');
     loadPrefs();
     setTimeout(function () { loadEarly(4); }, 3000);
@@ -3832,6 +4515,8 @@
       trail = expect = null;
       todo = 0;
       playCalls++;
+      dropBurst();
+      songLength = 0; /* Told anew with the song, except when it is the one that plays already. */
       var calls = playCalls, starts = songStarts;
       note('PRESS play', a && a.uri, 'offset', a && a.offset);
       var p = real.call(media, a);
