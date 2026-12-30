@@ -6,7 +6,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Maksio2019/ps5-spotify-card/spotify-card.elf?style=for-the-badge&displayAssetName=false&label=Downloads&labelColor=14171c&color=2b49d8)](https://github.com/Maksio2019/ps5-spotify-card/releases)
 [![Tested on firmware 9.20, 9.60, 13.60 and 14.42](https://img.shields.io/badge/Tested%20on-9.20%20%7C%209.60%20%7C%2013.60%20%7C%2014.42-2b49d8?style=for-the-badge&labelColor=14171c)](#compatibility)
 [![MIT license](https://img.shields.io/github/license/Maksio2019/ps5-spotify-card?style=for-the-badge&label=License&labelColor=14171c&color=4b5563)](LICENSE)
-[![Join the Discord server](https://img.shields.io/badge/Discord-Join-5865f2?style=for-the-badge&labelColor=14171c&logo=discord&logoColor=white)](https://discord.gg/3ZQssAZjMq)
+[![Join the Discord server](https://img.shields.io/badge/Discord-Join-5865f2?style=for-the-badge&labelColor=14171c&logo=discord&logoColor=white)](https://discord.gg/ncT6WzknNb)
 [![Open an issue](https://img.shields.io/badge/Issue-Open-1db954?style=for-the-badge&labelColor=14171c&logo=github&logoColor=white)](https://github.com/Maksio2019/ps5-spotify-card/issues)
 
 [**Install**](#install) · [**Features**](#features) · [**Compatibility**](#compatibility) · [**Troubleshooting**](#when-something-goes-wrong) · [**Changelog**](#changelog) · [**Build**](#build)
@@ -19,7 +19,7 @@ Brings Spotify back to the PS5's own music card (Control Center > Music) on jail
 - **Sign in once**, by picking the PS5 in the Spotify app on your phone. After a reboot, just load the ELF again.
 - **Spotify Free works too**, you do not need Premium.
 
-Questions, or an idea for something to add? [Join the Discord](https://discord.gg/3ZQssAZjMq) or [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues).
+Questions, or an idea for something to add? [Join the Discord](https://discord.gg/ncT6WzknNb) or [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues).
 
 <img src="images/line.svg" alt="" width="100%">
 
@@ -81,7 +81,7 @@ Questions, or an idea for something to add? [Join the Discord](https://discord.g
 
 **Spotify app:** the card works with every version from 01.007.000, the oldest one publicly available, up to the latest, 01.021.000. If you install it fresh, take the latest one that works on your firmware. Older versions work just as well with the card, so there is no need to update. 01.007.000 itself needs firmware 7.40 or newer. Below that there is only the PS4 version (CUSA01780), which nobody has tried with the card yet.
 
-If it doesn't work on yours, [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). If you try one that isn't confirmed, tell me how it went on [Discord](https://discord.gg/3ZQssAZjMq) or in an [issue](https://github.com/Maksio2019/ps5-spotify-card/issues).
+If it doesn't work on yours, [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). If you try one that isn't confirmed, tell me how it went on [Discord](https://discord.gg/ncT6WzknNb) or in an [issue](https://github.com/Maksio2019/ps5-spotify-card/issues).
 
 - **Spotify Free** works: signing in, picking songs and skipping. Spotify still plays its ads, and the card keeps working normally with them. Nobody has checked yet what happens when you run out of skips.
 - **np-fake-signin** is not needed since v0.1.1.
@@ -211,7 +211,7 @@ Hold the power button until the second beep. Do not load the ELF again before yo
 
 </details>
 
-**Need help?** Ask on [Discord](https://discord.gg/3ZQssAZjMq) or [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). For bugs, issues are preferred, but you can also post them in `#bug-reports` on Discord.
+**Need help?** Ask on [Discord](https://discord.gg/ncT6WzknNb) or [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues). For bugs, issues are preferred, but you can also post them in `#bug-reports` on Discord.
 
 **Reporting a problem:** [open an issue](https://github.com/Maksio2019/ps5-spotify-card/issues), attach `/data/spotify-card/log.txt` and `card.txt`, and name your firmware and Spotify version. If you have loaded the ELF again since the problem, attach `log.old.txt` and `card.old.txt` instead; they are from the load before. `card.txt` and `card.old.txt` can contain the IDs of playlists you opened.
 
